@@ -5,12 +5,24 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Mini-Video-Editor</title>
 <script src="mov-encoder.js"></script>
-<script src="lib/mp4box.all.min.js"></script>
-<script src="lib/mp4-muxer.js"></script>
+<script>
+// MP4 libraries for the video export: the site's own lib folder first, the same pinned versions from jsDelivr if that is missing
+// tries each place in turn: the lib folder, next to index.html, then jsDelivr
+window.loadLib = (srcs, test) => new Promise(res => {
+  if (test()) return res(true);
+  const next = i => { if (i >= srcs.length) return res(false);
+    const s = document.createElement('script'); s.src = srcs[i]; s.onload = () => test() ? res(true) : next(i + 1); s.onerror = () => next(i + 1); document.head.append(s); };
+  next(0);
+});
+window.libsReady = Promise.all([
+  loadLib(['lib/mp4box.all.min.js', 'mp4box.all.min.js', 'https://cdn.jsdelivr.net/npm/mp4box@0.5.3/dist/mp4box.all.min.js'], () => typeof MP4Box !== 'undefined'),
+  loadLib(['lib/mp4-muxer.js', 'mp4-muxer.js', 'https://cdn.jsdelivr.net/npm/mp4-muxer@5.2.1/build/mp4-muxer.js'], () => typeof Mp4Muxer !== 'undefined')
+]).then(r => r.every(Boolean));
+</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@700;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
-@font-face{font-family:'CaptionFont';src:url('fonts/Montserrat-Bold.ttf') format('truetype');font-weight:700;font-display:block}
+@font-face{font-family:'CaptionFont';src:url('fonts/Montserrat-Bold.ttf') format('truetype'),url('Montserrat-Bold.ttf') format('truetype');font-weight:700;font-display:block}
 /* VOICE: a quiet editing-suite utility; the captions themselves are the loudest thing.
    IDEA: a phone-sized monitor in an edit bay, fed by an SRT.
    PICTURE: the live 9:16 caption preview on a checkerboard, with transport controls.
@@ -870,6 +882,7 @@ async function pickEncoder(family, w, h, fps, bitrate, q) {
 let CANCEL_EXP = false;
 async function exportFinished(file, quality, saveTo, onProgress) {
   CANCEL_EXP = false;
+  if (!(await window.libsReady)) throw new Error('The video export files could not be loaded. Upload mp4box.all.min.js and mp4-muxer.js to your GitHub repository (next to index.html is fine), then press Ctrl+F5.');
   if (!('VideoEncoder' in window) || !('VideoDecoder' in window)) throw new Error('This browser cannot encode video. Use Chrome or Edge on a computer.');
   const {mp4, info} = await openSource(file);
   const vt = info.videoTracks[0]; if (!vt) throw new Error('No video track found in this file.');
@@ -1066,7 +1079,13 @@ $('renderZip').onclick = () => run('zip');
 buildFields();
 if (!restoreSession()) loadText(SAMPLE, 'captions');
 RESTORED = true; saveSession();
-document.fonts.load(font(S.size)).then(() => { lastKey = ''; paint(true); });
+const afterFont = () => {
+  lastKey = ''; paint(true);
+  const face = [...document.fonts].find(f => f.family.replace(/["']/g, '') === 'CaptionFont');
+  if (FAMILY === DEFAULT_FAMILY && (!face || face.status !== 'loaded'))
+    $('fontName').textContent = 'Montserrat-Bold.ttf was not found on this site, so captions use a stand-in font. Upload it to the repository (next to index.html is fine).';
+};
+document.fonts.load(font(S.size)).then(afterFont, afterFont); // runs whether the font loaded or failed
 }
 </script>
 </body>
