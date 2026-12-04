@@ -1,0 +1,38 @@
+CAPTION RENDERER 2 - HOW TO PUT IT ONLINE AS A NEW SITE
+=======================================================
+
+This is a separate site. Your first site (Caption-Renderer) stays exactly as it is.
+The two sites keep their own saved style, session and font, so using one never
+changes the other. On its first visit, this site copies your style settings from
+the first site once; after that they are independent.
+
+GITHUB PAGES (about 5 minutes)
+  1. On GitHub, top right "+" > New repository.
+       Name: Caption-Renderer-2 (any name that is not your first site's)
+       Visibility: Public  ->  Create repository.
+  2. Click "uploading an existing file".
+     Unzip this package, open the caption-renderer-2 folder and drag EVERYTHING
+     inside it into the browser window:
+       index.html, mov-encoder.js, HOW-TO-PUT-ONLINE.txt,
+       the fonts folder and the lib folder.
+     Check that index.html, fonts and lib appear at the top level, then
+     click "Commit changes".
+  3. Settings > Pages > Source: Deploy from a branch, Branch: main, / (root) > Save.
+  4. After 1-2 minutes refresh that page. Your new link appears, like
+       https://YOUR-NAME.github.io/Caption-Renderer-2/
+     Your first site keeps its own link.
+
+UPDATING LATER
+  Open this repository > Add file > Upload files, drag in the new files with the
+  same names, Commit changes, then press Ctrl+F5 on the site after a minute.
+
+USING IT
+  Captions: drop the SRT, check the preview, fix lines and word times, click
+  "Download .mov" for a transparent caption overlay.
+  Finished video: load your video under the preview ("Check against your video"),
+  then "Export video with captions (.mp4)" in section 4. Use Chrome or Edge on a
+  computer for long 4K videos (they save straight to disk). The video should be
+  an H.264 MP4 from Premiere; ProRes can't be read by browsers.
+
+Font: Montserrat Bold (SIL Open Font License, fonts/OFL.txt).
+Libraries: mp4box.js and mp4-muxer (licenses in the lib folder).

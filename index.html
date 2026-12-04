@@ -1,0 +1,1073 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Caption Renderer 2</title>
+<script src="mov-encoder.js"></script>
+<script src="lib/mp4box.all.min.js"></script>
+<script src="lib/mp4-muxer.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@700;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+@font-face{font-family:'CaptionFont';src:url('fonts/Montserrat-Bold.ttf') format('truetype');font-weight:700;font-display:block}
+/* VOICE: a quiet editing-suite utility; the captions themselves are the loudest thing.
+   IDEA: a phone-sized monitor in an edit bay, fed by an SRT.
+   PICTURE: the live 9:16 caption preview on a checkerboard, with transport controls.
+   COLOUR and TYPE: charcoal bay, caption yellow #FFD400 as the single accent, red only for flagged words; Montserrat 800 titles, Inter body.
+   LAYOUT: controls column left, monitor right; stacks to title, monitor, controls under 860px. */
+:root{color-scheme:light dark;--bg:light-dark(#f3f2ee,#141517);--panel:light-dark(#ffffff,#1d1f22);--ink:light-dark(#16171a,#ecebe6);--mute:light-dark(#5d6068,#9a9ca3);--line:light-dark(#dcdad3,#2d3035);--acc:#FFD400;--accInk:#16171a;--red:#FF2D2D;--field:light-dark(#f7f6f2,#16181b)}
+@supports not (color: light-dark(#000, #fff)){:root{color-scheme:light;--bg:#f3f2ee;--panel:#ffffff;--ink:#16171a;--mute:#5d6068;--line:#dcdad3;--acc:#FFD400;--accInk:#16171a;--red:#FF2D2D;--field:#f7f6f2}}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1{font:800 clamp(30px,4vw,44px)/1.05 Montserrat,Inter,sans-serif;margin:0 0 8px;text-wrap:balance;letter-spacing:-.01em}
+h2{font:700 18px/1.2 Montserrat,Inter,sans-serif;margin:0 0 12px}
+.wrap{max-width:1240px;margin:0 auto;padding:clamp(20px,3.5vw,48px) max(4vw,16px)}
+.lede{color:var(--mute);max-width:64ch;margin:0 0 24px}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:24px;align-items:start}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:20px}
+.stack>*+*{margin-top:16px}
+.drop{display:block;border:2px dashed var(--line);border-radius:12px;padding:22px;text-align:center;cursor:pointer;transition:border-color .15s,background .15s}
+.drop.over,.drop:hover{border-color:var(--acc);background:color-mix(in srgb,var(--acc) 8%,transparent)}
+.drop b{display:block;font-size:17px}.drop span{color:var(--mute);font-size:14px}
+textarea,input,select{font:16px/1.4 Inter,system-ui,sans-serif;color:var(--ink);background:var(--field);border:1px solid var(--line);border-radius:8px;padding:9px 10px;width:100%}
+textarea{min-height:120px;font:13px/1.45 ui-monospace,Menlo,Consolas,monospace;resize:vertical}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+button{font:600 15px Inter,system-ui,sans-serif;min-height:44px;padding:0 18px;border-radius:10px;border:1px solid var(--line);background:var(--field);color:var(--ink);cursor:pointer}
+button.go{background:var(--acc);color:var(--accInk);border-color:var(--acc);font-size:16px;width:100%}
+button:disabled{opacity:.5;cursor:not-allowed}
+.capBar{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}.capBar .stats{flex:1 1 220px}
+.clear{min-height:40px;padding:0 14px;font-size:14px;color:var(--red)}.clear.confirm{background:var(--red);border-color:var(--red);color:#fff}
+.stats{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:14px;color:var(--mute)}.stats b{color:var(--ink);font-variant-numeric:tabular-nums}
+.fields{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:12px;margin-top:6px}
+.groups{display:grid;gap:8px}
+.grp{border:1px solid var(--line);border-radius:10px;padding:4px 14px 12px;background:var(--field)}
+.grp:not([open]){padding-bottom:4px}
+.grp summary{font:700 15px Montserrat,Inter,sans-serif;min-height:40px;display:flex;align-items:center}
+.grp .fields input,.grp .fields select{background:var(--panel)}
+.fields label[hidden]{display:none}.hlRow{margin-top:10px}
+.fields label.check{display:flex;flex-direction:row;justify-content:flex-start;align-items:center;gap:10px;align-self:end;min-height:44px;font-size:15px;color:var(--ink);cursor:pointer}
+.fields label.check input{width:22px;height:22px;margin:0;accent-color:var(--acc);cursor:pointer}
+.fontPick{padding:10px 14px;margin-top:12px}.fontPick b{font-size:15px}
+.fields label{font-size:13px;color:var(--mute);display:flex;flex-direction:column;justify-content:space-between}.fields label input,.fields label select{margin-top:4px}
+.fields input[type=color]{height:42px;padding:3px}
+details summary{cursor:pointer;font-weight:600;min-height:32px}
+.bar{height:10px;border-radius:6px;background:var(--field);border:1px solid var(--line);overflow:hidden}.bar i{display:block;height:100%;width:0;background:var(--acc);transition:width .1s}
+.msg{font-size:14px;color:var(--mute);min-height:1.4em}.msg.err{color:var(--red)}
+.monitor{position:sticky;top:16px}
+.screen{position:relative;aspect-ratio:9/16;max-height:72vh;margin:0 auto;border-radius:18px;overflow:hidden;border:6px solid #0c0d0f;box-shadow:0 18px 40px -18px rgba(0,0,0,.55);
+ background:#3a3d44 repeating-conic-gradient(#43464d 0 25%,#3a3d44 0 50%) 0 0/28px 28px}
+.screen canvas,.screen video{position:absolute;inset:0;width:100%;height:100%}.screen video{object-fit:contain;background:#000}
+.vidBar{display:flex;gap:10px;align-items:stretch;margin-top:12px}.vidPick{flex:1;padding:10px 14px}.vidPick b{font-size:15px}.vidPick span{font-size:13px}
+.qual{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--mute)}
+.tcell{display:flex;gap:6px;align-items:center}.tcell input{flex:1;min-width:0;font:600 13px ui-monospace,Menlo,Consolas,monospace;padding:8px 4px;text-align:center}
+.tcell button,.lineEnd button{min-height:36px;min-width:48px;padding:0 8px;font-size:13px;font-weight:700;flex:none}
+@keyframes flash{from{background:var(--acc);color:#16171a}}.flash{animation:flash 1.2s ease-out}@media(prefers-reduced-motion:reduce){.flash{animation:none}}
+.lineEnd{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px;font-size:14px;color:var(--mute)}.lineEnd input{width:96px;font:600 13px ui-monospace,Menlo,Consolas,monospace;padding:8px 6px;text-align:center}
+.transport{display:flex;gap:10px;align-items:center;margin-top:12px}
+.transport input[type=range]{flex:1;accent-color:var(--acc);padding:0;border:0;background:none}
+.time{font:600 14px ui-monospace,Menlo,Consolas,monospace;white-space:nowrap;font-variant-numeric:tabular-nums}
+.lines{display:flex;flex-wrap:wrap;gap:6px;margin-top:14px;max-height:220px;overflow:auto}
+.lines button{min-height:36px;padding:0 10px;font:700 13px Montserrat,Inter,sans-serif;border-radius:8px}
+.lines button.on{border-color:var(--acc);box-shadow:inset 0 0 0 1px var(--acc)}
+.lines em{font-style:normal;color:var(--main,var(--red))}
+.steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px;margin-top:24px}
+.steps p{margin:0;font-size:15px}.steps b{font-family:Montserrat,Inter,sans-serif}
+.note{font-size:13px;color:var(--mute);margin:6px 0 0}
+.editor{margin-top:14px;border-top:1px solid var(--line);padding-top:14px}
+.edHead{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin-bottom:10px}.edHead b{font-family:Montserrat,Inter,sans-serif;margin-right:auto}
+.edHead button,.word button,.edActs button,.edBar button{min-height:40px;padding:0 12px;font-size:14px}
+.words{display:grid;gap:4px}
+.word,.wordsHead{display:grid;grid-template-columns:148px minmax(0,1fr) 68px 80px 72px;gap:8px;align-items:center}
+.word .sz{font:600 15px Inter,system-ui,sans-serif;text-align:center;padding:9px 4px}.word .sz.set{border-color:var(--acc);box-shadow:inset 0 0 0 1px var(--acc)}
+.wordsHead{font-size:12px;color:var(--mute)}.wordsHead span:nth-child(n+3){text-align:center}
+.word input{font:700 15px Montserrat,Inter,sans-serif;}
+.tog{min-width:0;font-weight:700}
+.cut{min-height:30px;padding:0 10px;font-size:13px;justify-self:center;border-style:dashed;background:none;color:var(--mute)}
+.cut:hover{color:var(--ink);border-color:var(--acc)}
+.edActs,.edBar{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.danger{color:var(--red)!important}
+@media(max-width:600px){.word{grid-template-columns:repeat(3,minmax(0,1fr))}.word>input:not(.sz){grid-column:1/-1}.word>.tcell{grid-column:1/-1;order:-1}.wordsHead{display:none}}
+@media(max-width:860px){.grid{grid-template-columns:minmax(0,1fr)}.monitor{position:static;order:-1}.screen{max-height:60vh}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Word-by-word caption renderer</h1>
+  <p class="lede">Drop in a Premiere SRT and download a transparent .mov of your animated captions, ready to put on a track above your footage. Everything runs in your browser; nothing is uploaded.</p>
+
+  <div class="grid">
+    <div class="stack">
+      <section class="card stack">
+        <h2>1. Captions</h2>
+        <label class="drop" id="drop" for="srtFile">
+          <b>Drop an .srt file or click to choose</b>
+          <span>One word per cue works best. *Asterisks* mark main-highlight words.</span>
+          <input type="file" id="srtFile" accept=".srt,.vtt,.txt" hidden>
+        </label>
+        <details>
+          <summary>Or paste / edit the SRT text</summary>
+          <textarea id="srtText" spellcheck="false" aria-label="SRT text"></textarea>
+          <p class="note" id="srcNote">Sample captions loaded so you can see how it works.</p>
+        </details>
+        <div class="capBar"><div class="stats" id="stats"></div><button type="button" id="clearSrt" class="clear">Clear captions</button></div>
+      </section>
+
+      <section class="card">
+        <h2>2. Style</h2>
+        <p class="note" style="margin:-6px 0 10px">Saved in this browser. Open a group to change it.</p>
+        <div class="groups">
+          <details class="grp" open><summary>Text</summary>
+            <div class="fields" data-g="text"></div>
+            <label class="drop fontPick" for="fontFile"><b>Use a font file (.ttf / .otf)</b><span id="fontName">Default: Montserrat Bold</span><input type="file" id="fontFile" accept=".ttf,.otf,.woff,.woff2" hidden></label>
+          </details>
+          <details class="grp" open><summary>Highlights and emphasis</summary>
+            <div class="fields" data-g="hlText"></div>
+            <div class="fields hlRow" data-g="hlSpoken"></div>
+            <div class="fields hlRow" data-g="hlMain"></div>
+            <p class="note">Main highlight is for words wrapped in *asterisks*; every other word uses the spoken highlight. Tick “Bigger when spoken” to make those words grow while they are spoken. If only spoken words are ticked, main highlight words grow too. A size set on one word in the line editor overrides both.</p></details>
+          <details class="grp"><summary>Position and spacing</summary><div class="fields" data-g="place"></div></details>
+          <details class="grp"><summary>Stroke and shadow</summary><div class="fields" data-g="fx"></div></details>
+          <details class="grp"><summary>Line breaks</summary><div class="fields" data-g="lines"></div></details>
+          <details class="grp"><summary>Output size and frame rate</summary><div class="fields" data-g="out"></div>
+            <p class="note">Width, height and frame rate must match your Premiere sequence.</p></details>
+        </div>
+        <button id="reset" type="button" style="margin-top:14px">Reset style to defaults</button>
+      </section>
+
+      <section class="card stack">
+        <h2>3. Render</h2>
+        <button class="go" id="render" type="button">Download .mov</button>
+        <button id="renderZip" type="button" style="width:100%">PNG sequence (.zip) instead</button>
+        <div class="bar" aria-hidden="true"><i id="prog"></i></div>
+        <p class="msg" id="msg" role="status"></p>
+      </section>
+
+      <section class="card stack">
+        <h2>4. Finished video</h2>
+        <p class="note" style="margin:0">Your video with the captions burned in, as one MP4. Load your video under the preview first (“Check against your video”).</p>
+        <label class="qual">Quality<select id="expQ">
+          <option value="high">High: about 2× the original bitrate (recommended)</option>
+          <option value="max">Maximum: about 3× the original bitrate, bigger file</option>
+          <option value="match">Match original bitrate: smallest file</option>
+        </select></label>
+        <button class="go" id="exportVid" type="button" disabled>Export video with captions (.mp4)</button>
+        <button id="cancelExp" type="button" hidden>Cancel export</button>
+        <div class="bar" aria-hidden="true"><i id="expProg"></i></div>
+        <p class="msg" id="expMsg" role="status"></p>
+        <p class="note" style="margin:0">Same resolution, frame rate and codec as your video. The picture is re-encoded at a high bitrate (needed to add the captions); the audio is copied untouched. Works in Chrome or Edge on a computer.</p>
+      </section>
+    </div>
+
+    <div class="monitor card">
+      <div class="screen" id="screen"><video id="vid" playsinline preload="auto" hidden></video><canvas id="view" aria-label="Caption preview"></canvas></div>
+      <div class="transport">
+        <button id="play" type="button" aria-label="Play">Play</button>
+        <input type="range" id="scrub" min="0" max="1000" value="0" aria-label="Preview time">
+        <span class="time" id="time">0:00.00</span>
+      </div>
+      <div class="vidBar">
+        <label class="drop vidPick" for="vidFile"><b>Check against your video</b><span id="vidName">Load the edit’s video to play it under the captions (MP4 works best). It stays on your computer.</span><input type="file" id="vidFile" accept="video/*" hidden></label>
+        <button type="button" id="vidOff" hidden>Remove video</button>
+      </div>
+      <div class="lines" id="lines"></div>
+      <div class="editor" id="editor"></div>
+      <div class="edBar"><button type="button" id="undo">Undo</button><button type="button" id="resetEdits">Reset edits</button><button type="button" id="saveSrt">Download edited SRT</button><button type="button" id="copySrt">Copy edited SRT</button></div>
+      <p class="note">The edited SRT keeps your cuts, merges and colours, so you can load it here again later.</p>
+    </div>
+  </div>
+
+  <div class="steps">
+    <p><b>Import.</b> Drag the .mov into your Premiere project. It keeps its transparent background and frame rate.</p>
+    <p><b>PNG backup.</b> If a Mac shows a black background, use the PNG sequence: unzip, File › Import, pick the first PNG, tick <i>Image Sequence</i>, then set Interpret Footage to your frame rate.</p>
+    <p><b>Place.</b> Put it on a track above the footage at 00:00:00:00. A full-frame render needs no positioning; a caption strip shows the Position to set when it finishes.</p>
+  </div>
+</div>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const DEF = {w:2160,h:3840,fps:60,size:70,active:85,caps:true,x:0,y:-283,stroke:6,shOp:100,shAng:135,shDist:3,shSize:6,shBlur:12,
+  white:'#ffffff',yellow:'#ffd400',red:'#ff2d2d',maxChars:20,maxWords:4,gap:22,frame:'full',rows:1,lh:115,mainSize:100,emphSpoken:false,emphMain:false};
+const FIELDS = [
+  ['text','size','Font size','num'],['text','rows','Lines','rows'],['text','lh','Line spacing (%)','num'],['text','caps','All caps','bool'],
+  ['hlText','white','Text colour','color'],
+  ['hlSpoken','yellow','Spoken highlight','color'],['hlSpoken','emphSpoken','Bigger when spoken','bool'],['hlSpoken','active','Size when spoken','num','emphSpoken'],
+  ['hlMain','red','Main highlight','color'],['hlMain','emphMain','Bigger when spoken','bool'],['hlMain','mainSize','Size when spoken','num','emphMain'],
+  ['place','x','X offset','num'],['place','y','Y offset','num'],['place','gap','Word gap (px)','num'],
+  ['fx','stroke','Stroke (px)','num'],['fx','shOp','Shadow opacity','num'],['fx','shAng','Shadow angle','num'],
+  ['fx','shDist','Shadow distance','num'],['fx','shSize','Shadow size','num'],['fx','shBlur','Shadow blur','num'],
+  ['lines','maxChars','Max characters / row','num'],['lines','maxWords','Max words / line','num'],
+  ['out','frame','Output frame','frame'],['out','w','Width','num'],['out','h','Height','num'],['out','fps','Frame rate','fps']];
+const FPS = [23.976,24,25,29.97,30,50,59.94,60];
+let S = {...DEF};
+try {
+  let saved = JSON.parse(localStorage.getItem('cr2.capStyle') || 'null');
+  if (!saved) { saved = JSON.parse(localStorage.getItem('capStyle') || '{}'); } // first visit: start from the first site's style (read only)
+  Object.assign(S, saved);
+  if (!('emphSpoken' in saved)) { S.emphSpoken = saved.active > 0 && saved.active !== (saved.size || DEF.size); if (!S.emphSpoken) S.active = DEF.active; }
+  if (!('emphMain' in saved)) { S.emphMain = saved.mainSize > 0; if (!(saved.mainSize > 0)) S.mainSize = DEF.mainSize; }
+} catch (e) {}
+const DEFAULT_FAMILY = 'CaptionFont';
+let FAMILY = DEFAULT_FAMILY, WEIGHT = 700, LINES = [], DUR = 0, SRC = 'captions', CUES = 0, SEL = -1, HIST = [], EDITED = false;
+const disp = t => S.caps ? t.toUpperCase() : t;
+const baseSize = w => S.size;                     // every word rests at the normal size
+const emphSize = w => (w.red && S.emphMain ? S.mainSize : S.emphSpoken ? S.active : S.size); // from Highlights and emphasis
+const spokenSize = w => w.size || emphSize(w);    // a per-word size overrides the Emphasis settings
+const maxSize = w => Math.max(baseSize(w), spokenSize(w));
+const inkOn = hex => { const n = parseInt(hex.slice(1), 16), r = n >> 16, g = n >> 8 & 255, b = n & 255; return (r * 299 + g * 587 + b * 114) / 1000 > 150 ? '#16171a' : '#ffffff'; };
+
+const SAMPLE = `1
+00:00:00,000 --> 00:00:00,420
+This
+
+2
+00:00:00,420 --> 00:00:00,700
+is
+
+3
+00:00:00,700 --> 00:00:01,000
+the
+
+4
+00:00:01,000 --> 00:00:01,600
+*best*
+
+5
+00:00:01,600 --> 00:00:02,100
+caption
+
+6
+00:00:02,100 --> 00:00:02,600
+preview.
+
+7
+00:00:02,700 --> 00:00:03,100
+Drop
+
+8
+00:00:03,100 --> 00:00:03,400
+your
+
+9
+00:00:03,400 --> 00:00:03,700
+own
+
+10
+00:00:03,700 --> 00:00:04,300
+*SRT*
+
+11
+00:00:04,300 --> 00:00:04,900
+in.
+`;
+
+/* ---------- parsing ---------- */
+const ts = s => { // SRT 00:00:01,500 and WebVTT 00:01.500 / 00:00:01.500
+  const m = s.trim().match(/^(?:(\d+):)?(\d{1,2}):(\d{2})[,.](\d{1,3})/);
+  return m ? (+m[1] || 0) * 3600 + +m[2] * 60 + +m[3] + +m[4].padEnd(3, '0') / 1000 : NaN; };
+function cues(text) {
+  return text.replace(/\r/g, '').trim().split(/\n\s*\n/).map(b => {
+    const ls = b.split('\n').map(l => l.trim()).filter(Boolean);
+    const i = ls.findIndex(l => l.includes('-->')); if (i < 0) return null;
+    const [a, c] = ls[i].split('-->'); const A = ts(a), B = ts(c);
+    return isNaN(A) || isNaN(B) ? null : {a: A, b: Math.max(B, A + 1 / S.fps), body: ls.slice(i + 1).join(' ')}; // a zero-length cue still gets one frame
+  }).filter(Boolean).sort((x, y) => x.a - y.a); // out-of-order cues are put in time order
+}
+function clean(w) { // drop . and , unless between two digits; drop stray *
+  let o = '';
+  for (let i = 0; i < w.length; i++) {
+    const ch = w[i];
+    if (ch === '.' || ch === ',') { if (i > 0 && i < w.length - 1 && /\d/.test(w[i-1]) && /\d/.test(w[i+1])) o += ch; }
+    else if (ch !== '*') o += ch;
+  }
+  o = o.replace(/’/g, "'");
+  return o;
+}
+function redTokens(body) { // *...* pairs within a cue; an unpaired * is dropped
+  const idx = [...body.matchAll(/\*/g)].map(m => m.index);
+  const cuts = idx.slice(0, idx.length - idx.length % 2).concat([body.length]);
+  let pos = 0, red = false; const out = [];
+  for (const k of cuts) { body.slice(pos, k).replace(/\*/g, '').split(/\s+/).filter(Boolean).forEach(w => out.push([w, red])); red = !red; pos = k + 1; }
+  return out;
+}
+function plainWords(cs) {
+  const toksOf = cs.map(c => redTokens(c.body.replace(/<[^>]+>/g, '')));
+  const phraseSrt = toksOf.filter(t => t.length > 1).length >= cs.length / 2; // most cues already hold a phrase: keep each cue as its own line
+  const ws = [];
+  cs.forEach((c, ci) => {
+    const toks = toksOf[ci], n = toks.length, wt = toks.map(([raw]) => raw.replace(/[^\p{L}\p{N}]/gu, '').length + 2), tot = wt.reduce((a, x) => a + x, 0);
+    let acc = 0;
+    toks.forEach(([raw, red], i) => {
+      const text = clean(raw); if (!text) { acc += wt[i]; return; }
+      ws.push({text, red, brk: /[.?!]$/.test(raw), comma: /,$/.test(raw), start: c.a + (c.b - c.a) * acc / tot, end: c.a + (c.b - c.a) * (acc + wt[i]) / tot}); // longer words get more of the cue's time
+      acc += wt[i];
+    });
+    if (phraseSrt && ws.length) ws[ws.length - 1].brk = true;
+  });
+  return ws;
+}
+function splitRows(ws) { // double line: keep short captions on one row, else split into two rows as evenly as possible
+  if (S.rows !== 2 || ws.length < 2 || lineLen(ws) <= S.maxChars) return [ws];
+  let best = 1, bv = Infinity;
+  for (let k = 1; k < ws.length; k++) { const v = Math.max(lineLen(ws.slice(0, k)), lineLen(ws.slice(k))); if (v < bv) { bv = v; best = k; } }
+  return [ws.slice(0, best), ws.slice(best)];
+}
+const rowsFit = seg => splitRows(seg).every(r => lineLen(r) <= S.maxChars || r.length === 1);
+const lineLen = seg => seg.reduce((s, w) => s + w.text.length, 0) + seg.length - 1;
+function splitSentence(ws) { // fewest lines, prefer comma breaks, avoid 1-word lines, balance
+  const n = ws.length, best = Array(n + 1).fill(null).map(() => [Infinity, -1]); best[0] = [0, -1];
+  const R = S.rows === 2 ? 2 : 1, cap = S.maxChars * R + R - 1;
+  for (let j = 1; j <= n; j++) for (let i = Math.max(0, j - S.maxWords * R); i < j; i++) {
+    const seg = ws.slice(i, j), L = lineLen(seg);
+    if ((L > cap && seg.length > 1) || (R === 2 && L > S.maxChars && !rowsFit(seg)) || best[i][0] === Infinity) continue;
+    const cost = 1000 + (j === n || seg[seg.length-1].comma ? 0 : 40) + (seg.length === 1 ? 60 : 0)
+      + Math.max(0, cap - L) ** 2 / 4 / R + (j < n && /^\d/.test(seg[seg.length-1].text) ? 50 : 0);
+    if (best[i][0] + cost < best[j][0]) best[j] = [best[i][0] + cost, i];
+  }
+  const out = []; let j = n; while (j > 0) { const i = best[j][1]; out.unshift(ws.slice(i, j)); j = i; }
+  return out;
+}
+function groupPlain(ws) {
+  const sents = []; let cur = [];
+  for (const w of ws) { cur.push(w); if (w.brk) { sents.push(cur); cur = []; } }
+  if (cur.length) sents.push(cur);
+  return sents.flatMap(splitSentence).map(seg => {
+    seg.forEach((w, j) => { w.lit = j + 1 < seg.length ? seg[j+1].start : seg[seg.length-1].end; });
+    return {words: seg, start: seg[0].start, end: seg[seg.length-1].end};
+  });
+}
+function karaoke(cs) { // cues that repeat the whole line with one word in a <font> tag
+  const raw = []; let prev = null;
+  for (const c of cs) {
+    const m = c.body.match(/<font[^>]*>([\s\S]*?)<\/font>/i); if (!m) continue;
+    const toks = c.body.replace(m[0], ' \u0000' + m[1].trim() + '\u0000 ').replace(/<[^>]+>/g, '').split(/\s+/).filter(Boolean);
+    const idx = toks.findIndex(t => t.includes('\u0000')); if (idx < 0) continue;
+    const words = toks.map(t => t.replace(/\u0000/g, '')), key = words.map(t => t.replace(/\*/g, '')).join(' ');
+    if (!prev || key !== prev.key || idx <= prev.idx) { prev = {key, idx: -1, words: words.map(t => ({text: clean(t), red: false, start: -1, lit: -1}))}; raw.push(prev); }
+    Object.assign(prev.words[idx], {start: c.a, lit: c.b, red: /^\*.+\*$/.test(words[idx])}); prev.idx = idx;
+    const fsz = (m[0].match(/size=["']?(\d+)/i) || [])[1]; if (fsz) prev.words[idx].size = +fsz;
+  }
+  return raw.map(l => {
+    const words = l.words.filter(w => w.text), lit = words.filter(w => w.start >= 0);
+    return lit.length ? {words, start: Math.min(...lit.map(w => w.start)), end: Math.max(...lit.map(w => w.lit))} : null;
+  }).filter(Boolean);
+}
+function isKaraoke(cs) { // "spoken word in a colour tag" SRTs: the tag holds one word and the rest of the line sits outside it
+  let tagged = 0, fit = 0, ours = 0;
+  for (const c of cs) {
+    const m = c.body.match(/<font[^>]*>([\s\S]*?)<\/font>/i); if (!m) continue; tagged++;
+    const inner = m[1].replace(/<[^>]+>/g, '').trim().split(/\s+/).filter(Boolean);
+    const outside = c.body.replace(m[0], ' ').replace(/<[^>]+>/g, '').trim();
+    if (inner.length === 1 && outside) fit++;
+    if (inner.length === 1 && /color=#?FFE600FF/i.test(m[0])) ours++;
+  }
+  if (tagged && tagged === cs.length && ours === tagged) return true; // this page's own edited-SRT format
+  return tagged > 0 && fit > 0 && (fit >= tagged / 2 || tagged === cs.length); // otherwise colour tags are just styling: strip them and read the SRT normally
+}
+function parse(text) {
+  const cs = cues(text); CUES = cs.length;
+  LINES = isKaraoke(cs) ? karaoke(cs) : groupPlain(plainWords(cs));
+  SEL = -1; HIST = []; EDITED = false;
+  refresh();
+}
+function refresh() {
+  const selObj = LINES[SEL];
+  LINES = LINES.filter(l => l.words.length);
+  LINES.forEach(fixLine);
+  LINES.sort((a, b) => a.start - b.start);
+  if (selObj && LINES.includes(selObj)) SEL = LINES.indexOf(selObj);
+  $('screen').style.aspectRatio = `${S.w} / ${S.h}`;
+  DUR = LINES.length ? Math.max(...LINES.map(l => l.end)) : 0;
+  const words = LINES.reduce((s, l) => s + l.words.length, 0), reds = LINES.reduce((s, l) => s + l.words.filter(w => w.red).length, 0);
+  $('stats').innerHTML = CUES
+    ? `<span><b>${CUES}</b> cues</span><span><b>${words}</b> words</span><span><b>${LINES.length}</b> lines</span><span><b>${reds}</b> main highlight</span><span><b>${fmt(DUR)}</b> long</span>` + (EDITED ? '<span><b>edited</b></span>' : '')
+    : '<span>No captions found. Check that this is an SRT file.</span>';
+  const box = $('lines'); box.textContent = ''; box.style.setProperty('--main', S.red);
+  LINES.forEach((l, i) => {
+    const b = document.createElement('button'); b.type = 'button'; b.dataset.i = i;
+    l.words.forEach((w, j) => { const s = document.createElement(w.red ? 'em' : 'span'); s.textContent = (j ? ' ' : '') + disp(w.text); b.append(s); });
+    b.onclick = () => select(i);
+    box.append(b);
+  });
+  if (SEL >= LINES.length) SEL = LINES.length - 1;
+  $('render').disabled = $('renderZip').disabled = !LINES.length;
+  $('clearSrt').disabled = !LINES.length && !$('srtText').value.trim();
+  $('saveSrt').disabled = $('copySrt').disabled = !LINES.length;
+  saveSession();
+  renderEditor();
+  lastKey = ''; seek(KEEP_T !== null ? KEEP_T : LINES[SEL] && !playing ? LINES[SEL].start + 0.001 : Math.min(T, span()));
+}
+function fixLine(l) { // line runs from its first lit word to its last word's end
+  const lit = l.words.filter(w => w.start >= 0);
+  if (!lit.length) { l.words = []; return; }
+  l.start = Math.min(...lit.map(w => w.start)); l.end = Math.max(...lit.map(w => w.lit));
+}
+
+/* ---------- line editor ---------- */
+function select(i) { pause(); SEL = i; renderEditor(); if (LINES[i]) seek(LINES[i].start + 0.001); $('editor').scrollIntoView({block: 'nearest'}); }
+function edit(fn) { HIST.push(JSON.stringify(LINES)); if (HIST.length > 100) HIST.shift(); fn(); EDITED = true; refresh(); }
+function undo() { if (!HIST.length) return; LINES = JSON.parse(HIST.pop()); EDITED = HIST.length > 0; refresh(); }
+const el = (tag, props = {}, kids = []) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+function renderEditor() {
+  setTimeout(() => { FLASH = null; });
+  const ed = $('editor'); ed.textContent = '';
+  $('undo').disabled = !HIST.length; $('resetEdits').disabled = !EDITED;
+  const l = LINES[SEL];
+  if (!l) { ed.append(el('p', {className: 'note', textContent: 'Click a line above to edit its words, cut it in two, merge it or delete it.'})); return; }
+  const width = (() => { const c = mask.getContext('2d'); return Math.max(...splitRows(l.words).map(r => r.reduce((s, w) => { c.font = font(maxSize(w)); return s + c.measureText(disp(w.text)).width; }, 0) + S.gap * (r.length - 1))); })();
+  ed.append(el('div', {className: 'edHead'}, [
+    el('b', {textContent: `Line ${SEL + 1} of ${LINES.length}`}), el('span', {className: 'time', textContent: `${fmt(l.start)} – ${fmt(l.end)}`}),
+    el('button', {type: 'button', textContent: '‹ Prev', disabled: SEL <= 0, onclick: () => select(SEL - 1)}),
+    el('button', {type: 'button', textContent: 'Next ›', disabled: SEL >= LINES.length - 1, onclick: () => select(SEL + 1)})]));
+  if (width > S.w * 0.92) ed.append(el('p', {className: 'msg err', textContent: 'This caption is wider than the frame. Cut it in two or shorten a word.'}));
+  const list = el('div', {className: 'words'}, [el('div', {className: 'wordsHead'}, [el('span', {textContent: 'Time'}), el('span', {textContent: 'Word'}), el('span', {textContent: 'Size when spoken'}), el('span', {textContent: 'Colour'})])]);
+  l.words.forEach((w, j) => {
+    const inp = el('input', {value: w.text, ariaLabel: `Word ${j + 1}`, spellcheck: false}); if (S.caps) inp.style.textTransform = 'uppercase';
+    inp.onchange = () => {
+      const parts = inp.value.replace(/\*/g, '').trim().split(/\s+/).filter(Boolean);
+      if (!parts.length) return removeWord(j);
+      if (parts.join(' ') === w.text) return;
+      edit(() => { // typing several words splits this word's time evenly between them
+        const span = w.start >= 0 ? (w.lit - w.start) / parts.length : 0;
+        LINES[SEL].words.splice(j, 1, ...parts.map((t, k) => ({...w, text: t,
+          start: w.start >= 0 ? w.start + span * k : -1, lit: w.start >= 0 ? w.start + span * (k + 1) : -1})));
+      });
+    };
+    const red = el('button', {type: 'button', className: 'tog', textContent: w.red ? 'Main' : 'Spoken', title: 'Switch between the spoken highlight and the main highlight', onclick: () => edit(() => { w.red = !w.red; })});
+    const bg = w.red ? S.red : S.yellow; Object.assign(red.style, {background: bg, borderColor: bg, color: inkOn(bg)});
+    const sz = el('input', {type: 'number', min: 10, max: 1000, step: 1, value: w.size || '', placeholder: String(emphSize(w)), ariaLabel: `Size while word ${j + 1} is spoken`, title: 'Size of this word while it is spoken. Leave empty to follow the Emphasis settings.', className: 'sz' + (w.size ? ' set' : '')});
+    sz.onchange = () => {
+      const v = Math.round(+sz.value);
+      edit(() => { if (!sz.value || !v || v === emphSize(w)) delete w.size; else w.size = Math.min(1000, Math.max(10, v)); });
+    };
+    let tcell;
+    if (w.start >= 0) {
+      const tin = el('input', {className: FLASH === w ? 'flash' : '', value: fmt(w.start), ariaLabel: `Start time of word ${j + 1}`, title: 'When this word starts. Type a time like 0:04.85 or 4.85.', spellcheck: false});
+      tin.onchange = () => { const v = parseTime(tin.value); if (isNaN(v)) { tin.value = fmt(w.start); note('Type a time like 0:04.85 or 4.85.'); } else setStart(j, v); };
+      tcell = el('div', {className: 'tcell'}, [tin, el('button', {type: 'button', textContent: 'Now', title: 'Start this word at the current preview time', onclick: () => setStart(j, T)})]);
+    } else tcell = el('span', {className: 'time', textContent: '—'});
+    const row = el('div', {className: 'word'}, [tcell, inp, sz, red,
+      el('button', {type: 'button', textContent: 'Delete', title: 'Remove this word', onclick: () => removeWord(j)})]);
+    list.append(row);
+    if (j < l.words.length - 1) list.append(el('button', {type: 'button', className: 'cut', textContent: `✂ Cut line after “${disp(w.text)}”`, onclick: () => cutAfter(j)}));
+  });
+  const last = [...l.words].reverse().find(w => w.start >= 0);
+  if (last) {
+    const ein = el('input', {className: FLASH === 'end' ? 'flash' : '', value: fmt(last.lit), ariaLabel: 'Line end time', spellcheck: false});
+    ein.onchange = () => { const v = parseTime(ein.value); if (isNaN(v)) { ein.value = fmt(last.lit); note('Type a time like 0:04.85 or 4.85.'); } else setEnd(v); };
+    list.append(el('div', {className: 'lineEnd'}, [el('span', {textContent: 'Line ends at'}), ein,
+      el('button', {type: 'button', textContent: 'Now', title: 'End this line at the current preview time', onclick: () => setEnd(T)})]));
+  }
+  ed.append(list, el('div', {className: 'edActs'}, [
+    el('button', {type: 'button', textContent: 'Merge with previous', disabled: SEL <= 0, onclick: () => merge(SEL - 1)}),
+    el('button', {type: 'button', textContent: 'Merge with next', disabled: SEL >= LINES.length - 1, onclick: () => merge(SEL)}),
+    el('button', {type: 'button', className: 'danger', textContent: 'Delete line', onclick: () => edit(() => { LINES.splice(SEL, 1); })})]));
+}
+function parseTime(v) { // 1:02.35, 0:01:02.35, 62.35 or 62,35
+  const parts = String(v).trim().replace(',', '.').split(':').map(Number);
+  if (!parts.length || parts.some(n => isNaN(n) || n < 0) || parts.length > 3 || parts.slice(1).some(n => n >= 60)) return NaN;
+  return parts.reduce((a, n) => a * 60 + n, 0);
+}
+let KEEP_T = null, FLASH = null; // FLASH: the word whose time just changed // a timing edit keeps the playhead where it is
+const keepTime = fn => { KEEP_T = T; try { fn(); } finally { KEEP_T = null; } };
+function setStart(j, t) {
+  const ws = LINES[SEL].words, w = ws[j], f = 1 / S.fps, lit = ws.filter(x => x.start >= 0), pos = lit.indexOf(w);
+  const v = Math.max(0, Math.round(t * 1000) / 1000);
+  const joined = lit.map((x, k) => k < lit.length - 1 && Math.abs(x.lit - lit[k + 1].start) < 0.002); // word ends where the next begins
+  let pushed = 0;
+  keepTime(() => edit(() => {
+    w.start = v;
+    for (let k = pos + 1; k < lit.length; k++) if (lit[k].start < lit[k - 1].start + f) { lit[k].start = lit[k - 1].start + f; pushed++; }
+    for (let k = pos - 1; k >= 0; k--) if (lit[k].start > lit[k + 1].start - f) { lit[k].start = Math.max(0, lit[k + 1].start - f); pushed++; }
+    lit.forEach((x, k) => {
+      if (k < lit.length - 1) { if (joined[k] || x.lit > lit[k + 1].start || x.lit <= x.start) x.lit = lit[k + 1].start; }
+      else x.lit = Math.max(x.lit, x.start + f);
+    });
+    FLASH = w;
+  }));
+  if (pushed) note(`${pushed} other word${pushed > 1 ? 's were' : ' was'} moved too, to keep the words in order.`);
+}
+function setEnd(t) {
+  const last = [...LINES[SEL].words].reverse().find(w => w.start >= 0); if (!last) return;
+  const v = Math.max(last.start + 1 / S.fps, t);
+  keepTime(() => edit(() => { last.lit = v; FLASH = 'end'; }));
+}
+function removeWord(j) {
+  edit(() => {
+    const ws = LINES[SEL].words, w = ws[j];
+    if (j > 0 && w.start >= 0) ws[j - 1].lit = Math.max(ws[j - 1].lit, w.lit); // previous word stays lit through the gap
+    ws.splice(j, 1);
+    if (!ws.length) LINES.splice(SEL, 1);
+  });
+}
+function cutAfter(j) { edit(() => { const l = LINES[SEL]; LINES.splice(SEL + 1, 0, {words: l.words.splice(j + 1)}); }); }
+function merge(i) { edit(() => { const a = LINES[i], b = LINES[i + 1]; a.words.push(...b.words); LINES.splice(i + 1, 1); SEL = i; }); }
+
+const fmt = t => { const h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60, s = (t % 60).toFixed(2).padStart(5, '0');
+  return h ? `${h}:${String(m).padStart(2, '0')}:${s}` : `${m}:${s}`; };
+
+/* ---------- drawing ---------- */
+const big = document.createElement('canvas'), mask = document.createElement('canvas');
+const font = sz => `${WEIGHT} ${sz}px "${FAMILY}"`;
+function state(t) {
+  let li = -1; for (let k = LINES.length - 1; k >= 0; k--) if (LINES[k].start <= t && t < LINES[k].end) { li = k; break; } // newest line wins when lines overlap
+  if (li < 0) return {li, items: []};
+  const g = Math.max(1, Math.round(S.fps * 4 / 60)); // growth over ~4 frames at 60 fps
+  const items = LINES[li].words.map(w => {
+    const on = t >= w.start && t < w.lit;
+    const step = on ? Math.min(g, Math.floor((t - w.start) * S.fps)) : -1;
+    const b = baseSize(w), a = spokenSize(w);
+    return {w, on, step, size: on && a !== b ? Math.round(b + (a - b) * Math.min(1, (step + 1) / g)) : b};
+  });
+  return {li, items};
+}
+const keyOf = st => st.li < 0 ? 'blank' : st.li + '|' + st.items.map(i => i.on ? i.size : '').join(',');
+function draw(st) {
+  if (big.width !== S.w || big.height !== S.h) { big.width = S.w; big.height = S.h; }
+  const ctx = big.getContext('2d'); ctx.clearRect(0, 0, S.w, S.h);
+  if (st.li < 0) return big;
+  const fs = Math.max(S.size, ...st.items.map(i => maxSize(i.w))), lh = fs * S.lh / 100;
+  ctx.font = font(fs);
+  const met = ctx.measureText('HgÁ'), asc = met.fontBoundingBoxAscent || fs * .97, desc = met.fontBoundingBoxDescent || fs * .25;
+  const rows = splitRows(st.items.map(i => i.w)).map(r => r.length), nR = rows.length;
+  const cy = S.h / 2 + S.y, pad = Math.ceil(S.stroke + S.shSize + S.shBlur * 2 + S.shDist + 4);
+  const bandH = Math.ceil(asc + desc + (nR - 1) * lh + pad * 2), top = Math.round(cy - bandH / 2);
+  const pos = []; let idx = 0; // centre x and baseline (inside the band) for every word
+  rows.forEach((cnt, r) => {
+    const its = st.items.slice(idx, idx + cnt), slots = its.map(i => { ctx.font = font(i.size); return ctx.measureText(disp(i.w.text)).width; }); // laid out at the current size: even gaps, neighbours make room only while a word is enlarged
+    let x = S.w / 2 + S.x - (slots.reduce((a, b) => a + b, 0) + S.gap * (cnt - 1)) / 2;
+    const base = (cy - top) + (asc - desc) / 2 + (r - (nR - 1) / 2) * lh;
+    slots.forEach(sw => { pos.push([x + sw / 2, base]); x += sw + S.gap; });
+    idx += cnt;
+  });
+  mask.width = S.w; mask.height = bandH;
+  const m = mask.getContext('2d'); m.lineJoin = 'round'; m.textAlign = 'center'; m.textBaseline = 'alphabetic';
+  if (S.shOp > 0) { // shadow silhouette = text + stroke + shadow size, cast with an offset trick
+    m.fillStyle = m.strokeStyle = '#000';
+    st.items.forEach((it, k) => { m.font = font(it.size); const lw = 2 * (S.stroke + S.shSize / 2); if (lw > 0) { m.lineWidth = lw; m.strokeText(disp(it.w.text), pos[k][0], pos[k][1]); } m.fillText(disp(it.w.text), pos[k][0], pos[k][1]); });
+    const a = (S.shAng - 90) * Math.PI / 180, off = S.w + 200;
+    ctx.save(); ctx.shadowColor = `rgba(0,0,0,${Math.min(1, S.shOp / 100)})`; ctx.shadowBlur = S.shBlur;
+    ctx.shadowOffsetX = S.shDist * Math.cos(a) + off; ctx.shadowOffsetY = S.shDist * Math.sin(a);
+    ctx.drawImage(mask, -off, top); ctx.restore();
+  }
+  ctx.lineJoin = 'round'; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
+  st.items.forEach((it, k) => {
+    ctx.font = font(it.size);
+    if (S.stroke > 0) { ctx.lineWidth = 2 * S.stroke; ctx.strokeStyle = '#000'; ctx.strokeText(disp(it.w.text), pos[k][0], top + pos[k][1]); }
+    ctx.fillStyle = it.on ? (it.w.red ? S.red : S.yellow) : S.white; ctx.fillText(disp(it.w.text), pos[k][0], top + pos[k][1]);
+  });
+  return big;
+}
+
+/* ---------- preview ---------- */
+const view = $('view'); let T = 0, playing = false, t0 = 0, lastKey = '';
+function paint(force) {
+  const r = $('screen').getBoundingClientRect(), dpr = Math.min(2, devicePixelRatio || 1);
+  const W = Math.round(r.width * dpr), H = Math.round(r.height * dpr);
+  if (view.width !== W || view.height !== H) { view.width = W; view.height = H; force = true; }
+  const st = state(T), k = keyOf(st) + S.w + 'x' + S.h;
+  if (k !== lastKey || force) { lastKey = k; const c = view.getContext('2d'); c.clearRect(0, 0, W, H); c.drawImage(draw(st), 0, 0, W, H); }
+  const sc = $('scrub'), mx = Math.max(1000, Math.round(span() * S.fps)); if (+sc.max !== mx) sc.max = mx; // one step = one frame
+  $('time').textContent = fmt(T); sc.value = span() ? Math.round(T / span() * mx) : 0;
+  const li = st.li; document.querySelectorAll('#lines button').forEach(b => b.classList.toggle('on', +b.dataset.i === li));
+}
+const vid = $('vid'); let vidURL = null, VIDFILE = null;
+const syncExport = () => { const b = $('exportVid'); if (b) b.disabled = !VIDFILE || EXPORTING; };
+let EXPORTING = false;
+const hasVid = () => !vid.hidden && vid.readyState >= 1 && isFinite(vid.duration);
+const span = () => Math.max(DUR, hasVid() ? vid.duration : 0); // the scrubber covers captions and video
+function seek(t) { T = Math.max(0, Math.min(span(), t)); if (hasVid() && Math.abs(vid.currentTime - T) > 0.005) vid.currentTime = T; paint(); }
+function tick(now) {
+  if (!playing) return;
+  if (hasVid()) { T = vid.currentTime; if (vid.ended) pause(); }
+  else { T = (now - t0) / 1000; if (T >= span()) { T = span(); pause(); } }
+  paint(); if (playing) requestAnimationFrame(tick);
+}
+function play() {
+  if (!span()) return; if (T >= span() - 0.01) T = 0;
+  playing = true; $('play').textContent = 'Pause';
+  if (hasVid()) { vid.currentTime = T; vid.play().catch(() => pause()); } else t0 = performance.now() - T * 1000;
+  requestAnimationFrame(tick);
+}
+function pause() { playing = false; $('play').textContent = 'Play'; if (hasVid() && !vid.paused) vid.pause(); }
+$('play').onclick = () => playing ? pause() : play();
+document.addEventListener('keydown', e => {
+  const tg = e.target, typing = tg.isContentEditable || /^(TEXTAREA|SELECT)$/.test(tg.tagName) || (tg.tagName === 'INPUT' && !/^(range|checkbox|color|file)$/.test(tg.type));
+  if (typing || e.ctrlKey || e.metaKey || e.altKey || !(DUR || hasVid())) return;
+  if (e.code === 'Space') { e.preventDefault(); if (tg.blur && tg !== document.body) tg.blur(); playing ? pause() : play(); }
+  else if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') { e.preventDefault(); pause(); seek(T + (e.code === 'ArrowLeft' ? -1 : 1) * (e.shiftKey ? 1 : 1 / S.fps)); }
+});
+$('scrub').oninput = e => { pause(); seek(e.target.value / e.target.max * span()); };
+function removeVideo() { VIDFILE = null; syncExport(); pause(); vid.removeAttribute('src'); vid.load(); vid.hidden = true; $('vidOff').hidden = true; if (vidURL) URL.revokeObjectURL(vidURL); vidURL = null; seek(T); }
+$('vidFile').onchange = e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  pause(); if (vidURL) URL.revokeObjectURL(vidURL);
+  VIDFILE = f; syncExport();
+  vidURL = URL.createObjectURL(f); vid.src = vidURL; vid.hidden = false; $('vidName').textContent = `Loading ${f.name}…`;
+  vid.onloadedmetadata = () => { $('vidName').textContent = `${f.name} · ${fmt(vid.duration)}`; $('vidOff').hidden = false; seek(T); };
+  vid.onerror = () => { removeVideo(); $('vidName').textContent = 'This browser can’t play that video. Export an MP4 (H.264) preview from Premiere and try again.'; };
+};
+$('vidOff').onclick = () => { removeVideo(); $('vidName').textContent = 'Load the edit’s video to play it under the captions (MP4 works best). It stays on your computer.'; };
+new ResizeObserver(() => paint(true)).observe($('screen'));
+
+/* ---------- style fields ---------- */
+function buildFields() {
+  const html = ([, k, label, kind]) => {
+    if (kind === 'bool') return `<label class="check"><input type="checkbox" data-k="${k}"><span>${label}</span></label>`;
+    if (kind === 'rows') return `<label>${label}<select data-k="${k}"><option value="1">Single line</option><option value="2">Double line</option></select></label>`;
+    if (kind === 'frame') return `<label>${label}<select data-k="${k}"><option value="full">Full frame</option><option value="strip">Caption strip only (smaller)</option></select></label>`;
+    if (kind === 'fps') return `<label>${label}<select data-k="${k}">${FPS.map(f => `<option>${f}</option>`).join('')}</select></label>`;
+    return `<label>${label}<input data-k="${k}" type="${kind === 'color' ? 'color' : 'number'}" ${kind === 'num' ? 'step="any"' : ''}></label>`;
+  };
+  document.querySelectorAll('.fields[data-g]').forEach(box => { box.innerHTML = FIELDS.filter(f => f[0] === box.dataset.g).map(html).join(''); });
+  FIELDS.filter(f => f[4]).forEach(f => { const l = document.querySelector(`[data-k="${f[1]}"]`).closest('label'); l.dataset.if = f[4]; });
+  showIf();
+  document.querySelectorAll('.fields [data-k]').forEach(el => {
+    const k = el.dataset.k;
+    if (el.type === 'checkbox') el.checked = !!S[k]; else el.value = S[k];
+    el.oninput = () => {
+      const v = el.type === 'checkbox' ? (el.checked ? '1' : '0') : el.value; S[k] = typeof DEF[k] === 'boolean' ? v === '1' : typeof DEF[k] === 'number' ? (v === '' ? DEF[k] : +v) : v;
+      if (k === 'w' || k === 'h') { S[k] = Math.max(16, Math.round(S[k])); }
+      try { localStorage.setItem('cr2.capStyle', JSON.stringify(S)); } catch (e) {}
+      showIf();
+      if (k === 'maxChars' || k === 'maxWords' || k === 'rows') { const had = EDITED; parse($('srtText').value); if (had) note('Line edits were reset because the line settings changed.'); }
+      else refresh();
+    };
+  });
+}
+function showIf() { document.querySelectorAll('.fields label[data-if]').forEach(l => { l.hidden = !S[l.dataset.if]; }); }
+$('reset').onclick = () => { S = {...DEF}; try { localStorage.removeItem('cr2.capStyle'); } catch (e) {} fontDB('readwrite', st => st.delete('font')); FAMILY = DEFAULT_FAMILY; WEIGHT = 700; $('fontName').textContent = 'Default: Montserrat Bold'; buildFields(); refresh(); };
+const note = t => { $('msg').className = 'msg'; $('msg').textContent = t; };
+
+/* ---------- inputs ---------- */
+function saveSession() { // the SRT, its name and every line edit, kept in this browser
+  if (!RESTORED) return;
+  try { if (SRC === 'captions' && !EDITED) localStorage.removeItem('cr2.capSession'); else localStorage.setItem('cr2.capSession', JSON.stringify({src: SRC, text: $('srtText').value, lines: LINES, edited: EDITED, cues: CUES, hist: HIST.slice(-30)})); } catch (e) {}
+}
+let RESTORED = false;
+function restoreSession() {
+  try {
+    const ss = JSON.parse(localStorage.getItem('cr2.capSession') || 'null');
+    if (!ss || !Array.isArray(ss.lines)) return false;
+    $('srtText').value = ss.text || ''; SRC = ss.src || 'captions'; CUES = ss.cues || 0; LINES = ss.lines; EDITED = !!ss.edited; HIST = Array.isArray(ss.hist) ? ss.hist : []; SEL = -1;
+    $('srcNote').textContent = `Restored ${SRC} from your last visit, with your edits. Clear captions to start over.`;
+    refresh(); return true;
+  } catch (e) { return false; }
+}
+function loadText(text, name) { $('srtText').value = text; SRC = name; $('srcNote').textContent = name === 'captions' ? 'Sample captions loaded so you can see how it works.' : `Loaded ${name}. Edits here update the preview.`; pause(); T = 0; parse(text); }
+async function readFile(f) { if (f) loadText(await f.text(), f.name.replace(/\.[^.]+$/, '')); $('srtFile').value = ''; } // reset so the same file can be picked again
+let clearArm = 0;
+function clearCaptions() {
+  const btn = $('clearSrt');
+  if (EDITED && !clearArm) { // one extra click when line edits would be lost
+    btn.textContent = 'Click again: edits will be lost'; btn.classList.add('confirm');
+    clearArm = setTimeout(() => { clearArm = 0; btn.textContent = 'Clear captions'; btn.classList.remove('confirm'); }, 4000);
+    return;
+  }
+  clearTimeout(clearArm); clearArm = 0; btn.textContent = 'Clear captions'; btn.classList.remove('confirm');
+  $('srtText').value = ''; $('srtFile').value = ''; SRC = 'captions'; pause(); T = 0;
+  try { localStorage.removeItem('cr2.capSession'); } catch (e) {}
+  parse('');
+  $('srcNote').textContent = 'No captions loaded.';
+  $('stats').innerHTML = '<span>No captions loaded. Drop an SRT above to start.</span>';
+  $('prog').style.width = '0'; $('msg').className = 'msg'; $('msg').textContent = '';
+}
+$('srtFile').onchange = e => readFile(e.target.files[0]);
+$('clearSrt').onclick = clearCaptions;
+$('srtText').oninput = e => parse(e.target.value);
+const drop = $('drop');
+['dragenter', 'dragover'].forEach(n => drop.addEventListener(n, e => { e.preventDefault(); drop.classList.add('over'); }));
+['dragleave', 'drop'].forEach(n => drop.addEventListener(n, e => { e.preventDefault(); drop.classList.remove('over'); }));
+drop.addEventListener('drop', e => readFile(e.dataTransfer.files[0]));
+const fontDB = (mode, fn) => new Promise(res => { // the chosen font file is kept in this browser (IndexedDB)
+  try {
+    const rq = indexedDB.open('captionRenderer2', 1);
+    rq.onupgradeneeded = () => rq.result.createObjectStore('kv');
+    rq.onsuccess = () => { try { const tx = rq.result.transaction('kv', mode), r = fn(tx.objectStore('kv')); tx.oncomplete = () => res(r && r.result); tx.onerror = () => res(null); } catch (e) { res(null); } };
+    rq.onerror = () => res(null);
+  } catch (e) { res(null); }
+});
+let fontSeq = 0;
+async function useFont(buf, name) {
+  const fam = 'CaptionUserFont' + (++fontSeq), ff = new FontFace(fam, buf); await ff.load(); document.fonts.add(ff);
+  FAMILY = fam; WEIGHT = 400; $('fontName').textContent = 'Using ' + name; lastKey = ''; refresh();
+}
+$('fontFile').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  try { const buf = await f.arrayBuffer(); await useFont(buf.slice(0), f.name); fontDB('readwrite', st => st.put({buf, name: f.name}, 'font')); }
+  catch (err) { $('fontName').textContent = 'Could not read that font file.'; }
+};
+fontDB('readonly', st => st.get('font')).then(v => { if (v && v.buf) useFont(v.buf, v.name).catch(() => {}); });
+
+/* ---------- zip (stored) + render ---------- */
+const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+const crc32 = u => { let c = 0xFFFFFFFF; for (let i = 0; i < u.length; i++) c = CRC[(c ^ u[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+function zip(entries) { // entries: {name, blob, crc, size}
+  const parts = [], central = []; let off = 0; const enc = new TextEncoder();
+  for (const e of entries) {
+    const n = enc.encode(e.name), h = new DataView(new ArrayBuffer(30));
+    h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(8, 0, true); h.setUint16(12, 0x21, true);
+    h.setUint32(14, e.crc, true); h.setUint32(18, e.size, true); h.setUint32(22, e.size, true); h.setUint16(26, n.length, true);
+    parts.push(h.buffer, n, e.blob);
+    const c = new DataView(new ArrayBuffer(46));
+    c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(14, 0x21, true);
+    c.setUint32(16, e.crc, true); c.setUint32(20, e.size, true); c.setUint32(24, e.size, true); c.setUint16(28, n.length, true); c.setUint32(42, off, true);
+    central.push(c.buffer, n); off += 30 + n.length + e.size;
+  }
+  const cdSize = central.reduce((s, p) => s + (p.byteLength ?? p.length), 0), end = new DataView(new ArrayBuffer(22));
+  end.setUint32(0, 0x06054b50, true); end.setUint16(8, entries.length, true); end.setUint16(10, entries.length, true);
+  end.setUint32(12, cdSize, true); end.setUint32(16, off, true);
+  return new Blob([...parts, ...central, end.buffer], {type: 'application/zip'});
+}
+const blobPng = c => new Promise((res, rej) => c.toBlob(b => b ? res(b) : rej(new Error('PNG encode failed')), 'image/png'));
+function chunk(type, data) { // PNG chunk: length, type, data, crc(type+data)
+  const out = new Uint8Array(12 + data.length), dv = new DataView(out.buffer);
+  dv.setUint32(0, data.length); for (let i = 0; i < 4; i++) out[4 + i] = type.charCodeAt(i);
+  out.set(data, 8); dv.setUint32(8 + data.length, crc32(out.subarray(4, 8 + data.length))); return out;
+}
+async function toPng(c) { // own encoder: Sub filter + zlib compresses the transparent frame far better than toBlob
+  if (typeof CompressionStream === 'undefined') return blobPng(c);
+  const W = c.width, H = c.height, px = c.getContext('2d').getImageData(0, 0, W, H).data, row = W * 4 + 1;
+  const raw = new Uint8Array(row * H);
+  for (let y = 0; y < H; y++) {
+    const o = y * row, s = y * W * 4; raw[o] = 1;
+    for (let i = 0; i < 4; i++) raw[o + 1 + i] = px[s + i];
+    for (let i = 4; i < W * 4; i++) raw[o + 1 + i] = (px[s + i] - px[s + i - 4]) & 255;
+  }
+  const z = new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new CompressionStream('deflate'))).arrayBuffer());
+  const ih = new Uint8Array(13), dv = new DataView(ih.buffer); dv.setUint32(0, W); dv.setUint32(4, H); ih.set([8, 6, 0, 0, 0], 8);
+  return new Blob([new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ih), chunk('IDAT', z), chunk('IEND', new Uint8Array(0))], {type: 'image/png'});
+}
+function framer() { // full frame, or just the caption band
+  const strip = S.frame === 'strip', fs = Math.max(S.size, ...LINES.flatMap(l => l.words.map(maxSize)));
+  const sh = strip ? Math.ceil((fs * 1.6 + (S.rows === 2 ? fs * S.lh / 100 : 0) + 2 * (S.stroke + S.shSize + S.shBlur * 2 + S.shDist + 4)) / 2) * 2 : S.h;
+  const sTop = Math.round(S.h / 2 + S.y - sh / 2), sc = document.createElement('canvas'); sc.width = S.w; sc.height = sh;
+  const frame = st => { const b = draw(st); if (!strip) return b; const x = sc.getContext('2d'); x.clearRect(0, 0, S.w, sh); x.drawImage(b, 0, sTop, S.w, sh, 0, 0, S.w, sh); return sc; };
+  return {frame, strip, sh, pos: [S.w / 2, sTop + sh / 2], N: Math.max(1, Math.ceil(DUR * S.fps - 1e-6))};
+}
+const yq = [], ych = new MessageChannel(); ych.port1.onmessage = () => { const r = yq.shift(); if (r) r(); };
+const tick0 = () => new Promise(r => { yq.push(r); ych.port2.postMessage(0); });
+async function renderZip(onProgress) {
+  await document.fonts.load(font(S.size));
+  const F = framer(), N = F.N, digits = Math.max(6, String(N).length), cache = new Map(), entries = [];
+  for (let i = 0; i < N; i++) {
+    const st = state(i / S.fps), k = keyOf(st);
+    let e = cache.get(k);
+    if (!e) { const blob = await toPng(F.frame(st)), u = new Uint8Array(await blob.arrayBuffer()); e = {blob, crc: crc32(u), size: u.length}; cache.set(k, e); }
+    entries.push({name: `${SRC}_${String(i).padStart(digits, '0')}.png`, ...e});
+    if (i % 30 === 0) { onProgress(i / N); await tick0(); }
+  }
+  onProgress(1);
+  return {blob: zip(entries), frames: N, strip: F.strip, pos: F.pos, sh: F.sh, ext: 'zip'};
+}
+async function renderMov(onProgress) {
+  await document.fonts.load(font(S.size));
+  const F = framer(), N = F.N, wr = new QtrleWriter(S.w, F.sh, S.fps); let last = null;
+  for (let i = 0; i < N; i++) {
+    const st = state(i / S.fps), k = keyOf(st);
+    if (k !== last) { const c = F.frame(st); wr.addFrame(c.getContext('2d').getImageData(0, 0, c.width, c.height).data); last = k; }
+    else wr.addFrame(null);
+    if (i % 20 === 0) { onProgress(i / N); await tick0(); }
+  }
+  onProgress(1);
+  return {blob: wr.finish(), frames: N, strip: F.strip, pos: F.pos, sh: F.sh, ext: 'mov'};
+}
+function saveFile(blob, name) {
+  const a = document.createElement('a'), url = URL.createObjectURL(blob);
+  a.href = url; a.download = name; document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+window.__capTest = {renderZip, renderMov, loadText, setStyle: o => { Object.assign(S, o); refresh(); }, lines: () => LINES};
+window.__capTest.sizesAt = t => state(t).items.map(i => [i.w.text.toUpperCase(), i.size]);
+$('undo').onclick = undo;
+const srtTime = t => { const ms = Math.round(t * 1000), h = Math.floor(ms / 3600000), m = Math.floor(ms / 60000) % 60, s = Math.floor(ms / 1000) % 60;
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')},${String(ms % 1000).padStart(3, '0')}`; };
+function editedSrt() { // one cue per spoken word; the whole line is written out, the spoken word sits in a <font> tag
+  const out = []; let n = 0;
+  for (const l of LINES) l.words.forEach((w, j) => {
+    if (w.start < 0) return;
+    const body = l.words.map((v, k) => k === j ? `<font color=#FFE600FF${v.size ? ' size=' + v.size : ''}>${v.red ? '*' + v.text + '*' : v.text}</font>` : v.text).join(' ');
+    out.push(`${++n}\n${srtTime(w.start)} --> ${srtTime(Math.max(w.lit, w.start + 0.001))}\n${body}\n`);
+  });
+  return out.join('\n');
+}
+$('copySrt').onclick = async () => { try { await navigator.clipboard.writeText(editedSrt()); note('Edited SRT copied. Paste it into Notepad or TextEdit and save it as a .srt file.'); } catch (e) { note('Copy was blocked here. Use Save edited SRT instead.'); } };
+$('saveSrt').onclick = () => { saveFile(new Blob([editedSrt()], {type: 'text/plain'}), `${SRC}-edited.srt`); note(`Downloaded ${SRC}-edited.srt.`); };
+window.__capTest.editedSrt = editedSrt;
+$('resetEdits').onclick = () => { parse($('srtText').value); note('Edits cleared. Lines are back to how the SRT groups them.'); };
+
+let busy = false;
+async function run(kind) {
+  if (busy || !LINES.length) return;
+  busy = true; const msg = $('msg'); $('render').disabled = $('renderZip').disabled = true; msg.className = 'msg'; pause();
+  try {
+    const heavy = DUR > 600 && S.frame !== 'strip' ? ' Long video: this can take a while and use a lot of memory. “Caption strip only” (Output) is much lighter.' : '';
+    const r = await (kind === 'mov' ? renderMov : renderZip)(p => { $('prog').style.width = (p * 100).toFixed(1) + '%'; msg.textContent = `Rendering… ${Math.round(p * 100)}%` + heavy; });
+    const mb = (r.blob.size / 1048576).toFixed(1);
+    const name = `${SRC}-captions-${r.strip ? 'strip' : S.w + 'x' + S.h}-${S.fps}fps.${r.ext}`;
+    saveFile(r.blob, name);
+    const place = r.strip ? ` In Premiere set the clip's Position to ${r.pos[0]}, ${r.pos[1]} (Effect Controls › Motion).` : '';
+    msg.textContent = `Downloaded ${name}: ${r.frames} frames, ${mb} MB.` + place;
+  } catch (err) {
+    msg.className = 'msg err';
+    msg.textContent = 'Could not finish: ' + (err && err.message || err) + (/memory|allocation|Array buffer/i.test(String(err)) ? ' Try "Caption strip only" under Output, or a shorter video.' : '');
+  } finally { busy = false; $('render').disabled = $('renderZip').disabled = !LINES.length; }
+}
+$('render').onclick = () => run('mov');
+
+/* ---------- finished video: decode → draw captions → re-encode, audio copied as-is ---------- */
+async function mp4Boxes(file) { // top-level boxes, read from their headers only
+  const out = []; let off = 0;
+  while (off + 8 <= file.size) {
+    const h = new DataView(await file.slice(off, off + 16).arrayBuffer());
+    let size = h.getUint32(0); const type = String.fromCharCode(h.getUint8(4), h.getUint8(5), h.getUint8(6), h.getUint8(7));
+    if (size === 1) size = Number(h.getBigUint64(8)); else if (size === 0) size = file.size - off;
+    if (size < 8) break; out.push({type, off, size}); off += size;
+  }
+  return out;
+}
+async function openSource(file) {
+  const boxes = await mp4Boxes(file);
+  if (!boxes.some(b => b.type === 'moov')) throw new Error('This file is not an MP4/MOV video the browser can read.');
+  const mp4 = MP4Box.createFile(); let info = null, err = null;
+  mp4.onReady = i => { info = i; }; mp4.onError = e => { err = e; };
+  for (const b of boxes) {
+    if (b.type === 'mdat') continue; // the media data is read sample by sample later
+    const buf = await file.slice(b.off, b.off + b.size).arrayBuffer(); buf.fileStart = b.off; mp4.appendBuffer(buf);
+  }
+  mp4.flush();
+  if (err || !info) throw new Error('Could not read this video file' + (err ? ': ' + err : '.'));
+  return {mp4, info};
+}
+function boxPayload(box) { const ds = new DataStream(undefined, 0, DataStream.BIG_ENDIAN); box.write(ds); return new Uint8Array(ds.buffer, 8); }
+function trackTiming(mp4, trak, movieScale) { // edit list: where presentation starts, and any delay before it
+  let mediaTime = 0, delay = 0;
+  const es = (trak.edts && trak.edts.elst && trak.edts.elst.entries) || [];
+  for (const e of es) { if (e.media_time === -1) delay += e.segment_duration / movieScale; else { mediaTime = e.media_time; break; } }
+  return {mediaTime, delay};
+}
+async function pickEncoder(family, w, h, fps, bitrate, q) {
+  const lists = {
+    avc: ['avc1.640034', 'avc1.640033', 'avc1.640032', 'avc1.64002A', 'avc1.4D0034'],
+    hevc: ['hvc1.1.6.L156.B0', 'hvc1.1.6.L153.B0', 'hvc1.1.6.L150.B0'],
+    vp9: ['vp09.00.51.08', 'vp09.00.50.08', 'vp09.00.41.08'],
+    av1: ['av01.0.12M.08', 'av01.0.09M.08', 'av01.0.08M.08']
+  };
+  const force = window.__expForce || {};
+  const order = force.family ? [force.family] : [family, ...['avc', 'hevc', 'vp9', 'av1'].filter(f => f !== family)];
+  for (const fam of order) for (const mode of force.mode ? [force.mode] : q.bitrateOnly ? ['variable'] : ['quantizer', 'variable']) for (const codec of lists[fam]) {
+    // constant quality ('quantizer') when the browser offers it, otherwise a generous bitrate
+    const cfg = {codec, width: w, height: h, framerate: fps, bitrateMode: mode, latencyMode: 'quality'};
+    if (mode !== 'quantizer') cfg.bitrate = Math.round(bitrate);
+    if (fam === 'avc') cfg.avc = {format: 'avc'};
+    if (fam === 'hevc') cfg.hevc = {format: 'hevc'};
+    try { const r = await VideoEncoder.isConfigSupported(cfg); if (r.supported) return {cfg: r.config, family: fam, q: mode === 'quantizer' ? (fam === 'vp9' || fam === 'av1' ? q.vpx : q.h26x) : null}; } catch (e) {}
+  }
+  return null;
+}
+let CANCEL_EXP = false;
+async function exportFinished(file, quality, saveTo, onProgress) {
+  CANCEL_EXP = false;
+  if (!('VideoEncoder' in window) || !('VideoDecoder' in window)) throw new Error('This browser cannot encode video. Use Chrome or Edge on a computer.');
+  const {mp4, info} = await openSource(file);
+  const vt = info.videoTracks[0]; if (!vt) throw new Error('No video track found in this file.');
+  const at = info.audioTracks[0];
+  const vtrak = mp4.getTrackById(vt.id), entry = vtrak.mdia.minf.stbl.stsd.entries[0];
+  const m = vt.matrix ? Array.from(vt.matrix) : [65536, 0, 0, 0, 65536, 0, 0, 0, 1073741824];
+  const n16 = v => Math.round(v / 65536); // 16.16 fixed point → -1, 0 or 1
+  const [ma, mb, mc, md] = [n16(m[0]), n16(m[1]), n16(m[3]), n16(m[4])];
+  const ROT = {'1,0,0,1': 0, '0,1,-1,0': 90, '-1,0,0,-1': 180, '0,-1,1,0': 270}[[ma, mb, mc, md].join(',')];
+  if (ROT === undefined) throw new Error('This video is stored mirrored, which the export can’t keep. Export it from Premiere first, then try again.');
+  const W = vt.video ? vt.video.width : vt.track_width, H = vt.video ? vt.video.height : vt.track_height; // stored (coded) size
+  const DW = ROT % 180 ? H : W, DH = ROT % 180 ? W : H; // size as it is shown
+  const vbox = entry.avcC || entry.hvcC || entry.vpcC || entry.av1C;
+  const dcfg = {codec: vt.codec, codedWidth: W, codedHeight: H}; if (vbox) dcfg.description = boxPayload(vbox);
+  const ds = await VideoDecoder.isConfigSupported(dcfg).catch(() => ({supported: false}));
+  if (!ds.supported) throw new Error(`This browser can’t decode this video (${vt.codec}${/^ap|^prores/i.test(vt.codec) ? ', ProRes' : ''}). In Premiere, export it as H.264 (Match Source – High bitrate) and load that MP4 instead.`);
+  const samples = vtrak.samples, vscale = vt.timescale, vtime = trackTiming(mp4, vtrak, info.timescale);
+  const dur = samples.reduce((a, x) => a + x.duration, 0) / vscale, fps = samples.length / dur;
+  const srcBits = vt.bitrate || (samples.reduce((a, x) => a + x.size, 0) * 8 / dur);
+  const pxRate = W * H * fps, mult = {match: 1.5, high: 3, max: 5}[quality] || 3, floor = {match: 0.08, high: 0.15, max: 0.25}[quality] || 0.15;
+  const bitrate = Math.min(200e6, Math.max(srcBits * mult, pxRate * floor));
+  const qs = {match: {bitrateOnly: true}, high: {h26x: 16, vpx: 18}, max: {h26x: 10, vpx: 10}}[quality] || {h26x: 16, vpx: 18};
+  const fam = /^avc|^h264/i.test(vt.codec) ? 'avc' : /^hvc|^hev/i.test(vt.codec) ? 'hevc' : /^vp09/i.test(vt.codec) ? 'vp9' : /^av01/i.test(vt.codec) ? 'av1' : 'avc';
+  const enc = await pickEncoder(fam, W, H, fps, bitrate, qs);
+  if (!enc) throw new Error(`This browser can't encode ${W}×${H} video. Try Chrome or Edge, or a smaller video.`);
+  // audio: copied sample by sample (AAC or Opus), no re-encoding
+  let audio = null;
+  if (at) {
+    const atrak = mp4.getTrackById(at.id), ae = atrak.mdia.minf.stbl.stsd.entries[0];
+    const isAac = /^mp4a/i.test(at.codec), isOpus = /^opus/i.test(at.codec);
+    if (isAac || isOpus) {
+      let desc;
+      try { desc = isAac ? ae.esds.esd.descs[0].descs[0].data : (ae.dOps ? boxPayload(ae.dOps) : undefined); } catch (e) { desc = undefined; }
+      audio = {trak: atrak, info: at, codec: isAac ? 'aac' : 'opus', desc, timing: trackTiming(mp4, atrak, info.timescale),
+        rate: at.audio.sample_rate, ch: at.audio.channel_count};
+    }
+  }
+  const target = saveTo ? new Mp4Muxer.FileSystemWritableFileStreamTarget(saveTo) : new Mp4Muxer.ArrayBufferTarget();
+  const muxer = new Mp4Muxer.Muxer({target, fastStart: saveTo ? false : 'in-memory', firstTimestampBehavior: 'cross-track-offset',
+    video: {codec: enc.family, width: W, height: H, rotation: ROT, frameRate: Math.round(fps * 1000) / 1000},
+    audio: audio ? {codec: audio.codec, numberOfChannels: audio.ch, sampleRate: audio.rate} : undefined});
+  const read = s => file.slice(s.offset, s.offset + s.size).arrayBuffer();
+  if (audio) {
+    const as = audio.trak.samples, sc = audio.info.timescale; let first = true;
+    for (const s of as) {
+      const t = (s.cts - audio.timing.mediaTime) / sc + audio.timing.delay; if (t < 0) continue;
+      muxer.addAudioChunkRaw(new Uint8Array(await read(s)), 'key', Math.round(t * 1e6), Math.round(s.duration / sc * 1e6),
+        first ? {decoderConfig: {codec: audio.info.codec, sampleRate: audio.rate, numberOfChannels: audio.ch, description: audio.desc}} : undefined);
+      first = false;
+    }
+  }
+  // captions are drawn at the sequence size, then fitted onto the video frame
+  const cv = document.createElement('canvas'); cv.width = W; cv.height = H; const cx = cv.getContext('2d');
+  const cap = document.createElement('canvas'); cap.width = W; cap.height = H; const kx = cap.getContext('2d');
+  const sc = Math.min(DW / S.w, DH / S.h), dw = S.w * sc, dh = S.h * sc, dx = (DW - dw) / 2, dy = (DH - dh) / 2;
+  const capD = document.createElement('canvas'); capD.width = DW; capD.height = DH; const dX = capD.getContext('2d');
+  const drawCaption = st => { // lay out on the shown picture, then turn it into the stored orientation
+    kx.setTransform(1, 0, 0, 1, 0, 0); kx.clearRect(0, 0, W, H); if (st.li < 0) return;
+    dX.clearRect(0, 0, DW, DH); dX.drawImage(draw(st), dx, dy, dw, dh);
+    if (ROT === 90) kx.setTransform(0, -1, 1, 0, 0, H); else if (ROT === 180) kx.setTransform(-1, 0, 0, -1, W, H); else if (ROT === 270) kx.setTransform(0, 1, -1, 0, W, 0);
+    kx.drawImage(capD, 0, 0); kx.setTransform(1, 0, 0, 1, 0, 0);
+  };
+  let capKey = null, encErr = null, decErr = null, done = 0, nOut = 0, ov = null, rgbFallback = 0; const pending = [];
+  // caption overlay converted once per caption change into the video's own YUV colours (same matrix and range as the source)
+  const makeOverlay = cs => {
+    const img = kx.getImageData(0, 0, W, H).data; let y0 = H, y1 = -1, x0 = W, x1 = -1;
+    for (let y = 0; y < H; y++) { const r = y * W * 4; for (let x = 0; x < W; x++) if (img[r + x * 4 + 3]) { if (y < y0) y0 = y; if (y > y1) y1 = y; if (x < x0) x0 = x; if (x > x1) x1 = x; } }
+    if (y1 < 0) return null;
+    y0 &= ~1; x0 &= ~1; y1 = Math.min(H - 1, y1 | 1); x1 = Math.min(W - 1, x1 | 1);
+    const mtx = (cs && cs.matrix) || (H >= 720 || W >= 1280 ? 'bt709' : 'smpte170m');
+    const [kr, kb] = mtx === 'bt709' ? [0.2126, 0.0722] : mtx === 'bt2020-ncl' ? [0.2627, 0.0593] : [0.299, 0.114];
+    const full = !!(cs && cs.fullRange);
+    const ow = x1 - x0 + 1, oh = y1 - y0 + 1, Y = new Uint8Array(ow * oh), A = new Uint8Array(ow * oh);
+    const cw = ow >> 1, ch = oh >> 1, U = new Uint8Array(cw * ch), V = new Uint8Array(cw * ch), CA = new Uint8Array(cw * ch);
+    const conv = (r, g, b) => { const yy = kr * r + (1 - kr - kb) * g + kb * b, cb = (b - yy) / (2 * (1 - kb)), cr = (r - yy) / (2 * (1 - kr));
+      return full ? [yy * 255, 128 + cb * 255, 128 + cr * 255] : [16 + yy * 219, 128 + cb * 224, 128 + cr * 224]; };
+    for (let y = 0; y < oh; y++) for (let x = 0; x < ow; x++) {
+      const o = ((y0 + y) * W + x0 + x) * 4; A[y * ow + x] = img[o + 3];
+      if (img[o + 3]) Y[y * ow + x] = Math.round(conv(img[o] / 255, img[o + 1] / 255, img[o + 2] / 255)[0]);
+    }
+    for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) { // chroma: alpha-weighted 2×2 average
+      let sa = 0, su = 0, sv = 0;
+      for (const [dyy, dxx] of [[0, 0], [0, 1], [1, 0], [1, 1]]) {
+        const o = ((y0 + 2 * y + dyy) * W + x0 + 2 * x + dxx) * 4, a = img[o + 3]; if (!a) continue;
+        const c = conv(img[o] / 255, img[o + 1] / 255, img[o + 2] / 255); sa += a; su += c[1] * a; sv += c[2] * a;
+      }
+      const i = y * cw + x; CA[i] = Math.round(sa / 4); if (sa) { U[i] = Math.round(su / sa); V[i] = Math.round(sv / sa); }
+    }
+    return {x0, y0, ow, oh, cw, ch, Y, A, U, V, CA};
+  };
+  const blend = (d, o, a) => d + (((o - d) * a + 127) / 255 | 0);
+  const composeYUV = async (f, st) => { // returns a new frame, or null when the format needs the RGB fallback
+    if (!/^(I420|NV12)$/.test(f.format || '')) return null;
+    const buf = new Uint8Array(f.allocationSize()), lay = await f.copyTo(buf);
+    if (ov) {
+      const ox = ov.x0, oy = ov.y0; // copyTo() returns just the visible picture, so overlay coordinates map directly
+      const yp = lay[0];
+      for (let y = 0; y < ov.oh; y++) { const row = yp.offset + (oy + y) * yp.stride + ox, src = y * ov.ow;
+        for (let x = 0; x < ov.ow; x++) { const a = ov.A[src + x]; if (a) buf[row + x] = blend(buf[row + x], ov.Y[src + x], a); } }
+      const cy0 = oy >> 1, cx0 = ox >> 1;
+      for (let y = 0; y < ov.ch; y++) for (let x = 0; x < ov.cw; x++) {
+        const i = y * ov.cw + x, a = ov.CA[i]; if (!a) continue;
+        if (f.format === 'I420') { const u = lay[1], v = lay[2], pu = u.offset + (cy0 + y) * u.stride + cx0 + x, pv = v.offset + (cy0 + y) * v.stride + cx0 + x;
+          buf[pu] = blend(buf[pu], ov.U[i], a); buf[pv] = blend(buf[pv], ov.V[i], a); }
+        else { const uv = lay[1], pp = uv.offset + (cy0 + y) * uv.stride + 2 * (cx0 + x);
+          buf[pp] = blend(buf[pp], ov.U[i], a); buf[pp + 1] = blend(buf[pp + 1], ov.V[i], a); }
+      }
+    }
+    const vw = f.visibleRect ? f.visibleRect.width : f.codedWidth, vh = f.visibleRect ? f.visibleRect.height : f.codedHeight;
+    const init = {format: f.format, codedWidth: vw, codedHeight: vh, timestamp: f.timestamp, duration: f.duration || Math.round(1e6 / fps), layout: lay};
+    if (f.displayWidth) { init.displayWidth = f.displayWidth; init.displayHeight = f.displayHeight; }
+    if (f.colorSpace) init.colorSpace = f.colorSpace.toJSON ? f.colorSpace.toJSON() : f.colorSpace;
+    return new VideoFrame(buf, init);
+  };
+  const encoder = new VideoEncoder({output: (chunk, meta) => muxer.addVideoChunk(chunk, meta), error: e => { encErr = e; }});
+  encoder.configure(enc.cfg);
+  const decoder = new VideoDecoder({output: f => pending.push(f), error: e => { decErr = e; }});
+  decoder.configure(dcfg);
+  const gop = Math.max(1, Math.round(fps * 2));
+  const drain = async () => {
+    while (pending.length) {
+      const f = pending.shift(), t = f.timestamp / 1e6;
+      if (t < -1e-6) { f.close(); continue; } // pre-roll frames before the edit point
+      const st = state(t), k = keyOf(st);
+      if (k !== capKey) { drawCaption(st); ov = st.li >= 0 ? makeOverlay(f.colorSpace) : null; capKey = k; }
+      let out = await composeYUV(f, st);
+      if (!out) { // other pixel formats (e.g. 10-bit): draw through a canvas instead
+        rgbFallback++; cx.drawImage(f, 0, 0, W, H); if (st.li >= 0) cx.drawImage(cap, 0, 0);
+        out = new VideoFrame(cv, {timestamp: f.timestamp, duration: f.duration || Math.round(1e6 / fps)});
+      }
+      f.close();
+      while (encoder.encodeQueueSize > 4) await tick0();
+      const eo = {keyFrame: nOut % gop === 0}; if (enc.q !== null) eo[enc.family] = {quantizer: enc.q};
+      encoder.encode(out, eo); out.close(); nOut++; done++;
+    }
+  };
+  const t0 = performance.now();
+  try {
+  for (let i = 0; i < samples.length; i++) {
+    if (CANCEL_EXP) throw new Error('Export cancelled.');
+    if (encErr || decErr) throw encErr || decErr;
+    const s = samples[i], ts = Math.round(((s.cts - vtime.mediaTime) / vscale + vtime.delay) * 1e6);
+    decoder.decode(new EncodedVideoChunk({type: s.is_sync ? 'key' : 'delta', timestamp: ts, duration: Math.round(s.duration / vscale * 1e6), data: await read(s)}));
+    while (decoder.decodeQueueSize > 6 || pending.length > 2) { await tick0(); await drain(); }
+    if (i % 10 === 0) { await drain(); const el = (performance.now() - t0) / 1000; onProgress(done / samples.length, el / Math.max(1, done) * (samples.length - done)); }
+  }
+  await decoder.flush(); await drain(); await encoder.flush();
+  if (encErr || decErr) throw encErr || decErr;
+  } finally { // always release the decoder, encoder and any frames still waiting, even after a cancel or error
+    pending.splice(0).forEach(f => { try { f.close(); } catch (e) {} });
+    try { if (decoder.state !== 'closed') decoder.close(); } catch (e) {}
+    try { if (encoder.state !== 'closed') encoder.close(); } catch (e) {}
+  }
+  muxer.finalize();
+  onProgress(1, 0);
+  return {frames: nOut, w: DW, h: DH, rotation: ROT, fps, bitrate, mode: enc.q !== null ? 'constant quality' : 'bitrate', codec: enc.cfg.codec, audio: audio ? audio.codec : null, rgbFallback, buffer: saveTo ? null : target.buffer};
+}
+$('exportVid').onclick = async () => {
+  if (!VIDFILE || EXPORTING) return;
+  const msg = $('expMsg'), file = VIDFILE, base = file.name.replace(/\.[^.]+$/, ''), name = `${base}-captioned.mp4`;
+  let stream = null;
+  if (window.showSaveFilePicker) { // write straight to disk: no size limit, no memory spike
+    try {
+      const hnd = await showSaveFilePicker({suggestedName: name, types: [{description: 'MP4 video', accept: {'video/mp4': ['.mp4']}}]});
+      stream = await hnd.createWritable();
+    } catch (e) { if (e && e.name === 'AbortError') return; stream = null; }
+  }
+  let tmpHandle = null;
+  if (!stream) try { // no Save dialog: write to the browser's private disk storage instead of memory
+    const dir = await navigator.storage.getDirectory(); tmpHandle = await dir.getFileHandle('cr2-caption-export.mp4', {create: true});
+    stream = await tmpHandle.createWritable();
+  } catch (e) { tmpHandle = null; stream = null; }
+  EXPORTING = true; CANCEL_EXP = false; syncExport(); $('cancelExp').hidden = false; pause(); msg.className = 'msg';
+  try {
+    msg.textContent = 'Reading the video…';
+    const r = await exportFinished(file, $('expQ').value, stream, (p, left) => {
+      $('expProg').style.width = (p * 100).toFixed(1) + '%';
+      msg.textContent = `Exporting… ${Math.round(p * 100)}%` + (left > 1 ? ` (about ${left > 90 ? Math.round(left / 60) + ' min' : Math.round(left) + ' s'} left)` : '') + ' Keep this tab open.';
+    });
+    if (stream) await stream.close();
+    if (tmpHandle) saveFile(await tmpHandle.getFile(), name); else if (!stream) saveFile(new Blob([r.buffer], {type: 'video/mp4'}), name);
+    msg.textContent = `Saved ${name}: ${r.w}×${r.h}, ${Math.round(r.fps * 100) / 100} fps, ${r.frames} frames, ${r.codec.split('.')[0].toUpperCase()} ${r.mode === 'bitrate' ? Math.round(r.bitrate / 1e6) + ' Mbps' : 'constant quality'}` + (r.audio ? ', original audio' : ', no audio track found') + '.';
+  } catch (err) {
+    try { if (stream) await stream.abort(); } catch (e) {}
+    msg.className = 'msg err'; msg.textContent = (err && err.message) || String(err);
+  } finally { EXPORTING = false; syncExport(); $('cancelExp').hidden = true; }
+};
+$('cancelExp').onclick = () => { CANCEL_EXP = true; };
+window.__capTest.exportFile = (f, q) => exportFinished(f, q || 'high', null, () => {}).then(r => { window.__lastExport = new Blob([r.buffer], {type: 'video/mp4'}); return {...r, buffer: undefined}; });
+window.__capTest.exportToStream = ws => exportFinished(VIDFILE, 'high', ws, () => {}).then(r => ({...r, buffer: undefined}));
+window.__capTest.exportFinished = (q) => exportFinished(VIDFILE, q || 'high', null, () => {}).then(r => { window.__lastExport = new Blob([r.buffer], {type: 'video/mp4'}); return {...r, buffer: undefined}; });
+$('renderZip').onclick = () => run('zip');
+
+buildFields();
+if (!restoreSession()) loadText(SAMPLE, 'captions');
+RESTORED = true; saveSession();
+document.fonts.load(font(S.size)).then(() => { lastKey = ''; paint(true); });
+}
+</script>
+</body>
+</html>
