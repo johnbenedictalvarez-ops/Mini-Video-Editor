@@ -843,14 +843,17 @@ async function mp4Boxes(file) { // top-level boxes, read from their headers only
 async function openSource(file) {
   const boxes = await mp4Boxes(file);
   if (!boxes.some(b => b.type === 'moov')) throw new Error('This file is not an MP4/MOV video the browser can read.');
+  // Hand the reader only the file header and the index (moov), joined into one block. The index records where every
+  // frame sits in the original file, so frames are then read straight from the file, whatever the box order.
+  const pick = boxes.filter(b => b.type === 'ftyp' || b.type === 'moov');
+  const parts = await Promise.all(pick.map(b => file.slice(b.off, b.off + b.size).arrayBuffer()));
+  const joined = new Uint8Array(parts.reduce((a, x) => a + x.byteLength, 0)); let o = 0;
+  for (const x of parts) { joined.set(new Uint8Array(x), o); o += x.byteLength; }
+  const buf = joined.buffer; buf.fileStart = 0;
   const mp4 = MP4Box.createFile(); let info = null, err = null;
   mp4.onReady = i => { info = i; }; mp4.onError = e => { err = e; };
-  for (const b of boxes) {
-    if (b.type === 'mdat') continue; // the media data is read sample by sample later
-    const buf = await file.slice(b.off, b.off + b.size).arrayBuffer(); buf.fileStart = b.off; mp4.appendBuffer(buf);
-  }
-  mp4.flush();
-  if (err || !info) throw new Error('Could not read this video file' + (err ? ': ' + err : '.'));
+  mp4.appendBuffer(buf); mp4.flush();
+  if (err || !info) throw new Error('Could not read this video file (' + (err || 'no index found; layout: ' + boxes.map(b => b.type).join(', ')) + '). Try exporting it again from Premiere as H.264 MP4.');
   return {mp4, info};
 }
 function boxPayload(box) { const ds = new DataStream(undefined, 0, DataStream.BIG_ENDIAN); box.write(ds); return new Uint8Array(ds.buffer, 8); }
