@@ -71,6 +71,13 @@ details summary{cursor:pointer;font-weight:600;min-height:32px}
 .screen{position:relative;aspect-ratio:9/16;max-height:min(62vh,640px);max-width:100%;margin:0 auto;border-radius:18px;overflow:hidden;border:6px solid #0c0d0f;box-shadow:0 18px 40px -18px rgba(0,0,0,.55);
  background:#3a3d44 repeating-conic-gradient(#43464d 0 25%,#3a3d44 0 50%) 0 0/28px 28px}
 .screen canvas{position:absolute;inset:0;width:100%;height:100%}
+.screen{touch-action:pan-y}.screen.zoomed{touch-action:none;cursor:grab}.screen.zoomed.panning{cursor:grabbing}
+.zoomBar{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:10px}.zoomBar .note{margin:0;font-size:12px;flex-basis:100%}
+.pzLvl{min-width:44px;text-align:center;font:600 13px ui-monospace,Menlo,Consolas,monospace}
+.monitor:fullscreen{background:#101114;padding:16px;justify-content:center;color:#e8e8ea;height:100vh;box-sizing:border-box}.monitor:fullscreen .note{color:#a9abb3}
+.monitor:fullscreen .screen{flex:none;height:calc(100vh - 180px);max-height:none;width:auto}
+.monitor:-webkit-full-screen{background:#101114;padding:16px;justify-content:center;color:#e8e8ea;height:100vh}
+.monitor:-webkit-full-screen .screen{flex:none;height:calc(100vh - 180px);max-height:none;width:auto}
 .vidBar{display:flex;gap:10px;align-items:stretch;margin-top:12px}.vidPick{flex:1;padding:10px 14px}.vidPick b{font-size:15px}.vidPick span{font-size:13px}
 .qual{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--mute)}
 .tcell{display:flex;gap:6px;align-items:center}.tcell input{flex:1;min-width:0;font:600 13px ui-monospace,Menlo,Consolas,monospace;padding:8px 4px;text-align:center}
@@ -134,6 +141,8 @@ details summary{cursor:pointer;font-weight:600;min-height:32px}
 .ruler .tk span{position:absolute;left:4px;bottom:12px;font:500 11px ui-monospace,Menlo,Consolas,monospace;color:#c3c6d0;white-space:nowrap}
 .track{position:relative;height:44px;border-bottom:1px solid #24262c;touch-action:none}
 .capT{height:40px;background:#16171b;cursor:default}
+.tlInner{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+@media (pointer:coarse){.tlInner:not(.multi) .track{touch-action:pan-x pan-y}#multiSel,.touchEd{display:inline-flex;gap:4px}#multiSel[aria-pressed="true"]{background:var(--acc);color:#fff}}
 .capT .cb{position:absolute;top:5px;height:28px;background:#8a4a14;border:1px solid #c26a22;border-radius:4px;color:#fff;font:600 12px Inter,system-ui,sans-serif;padding:0 6px;display:flex;align-items:center;overflow:hidden;white-space:nowrap;cursor:grab;touch-action:none}
 .capT .cb:hover{background:#9c5519}.capT .cb.sel{outline:2px solid var(--acc);outline-offset:-1px}.capT .cb.on{background:#b0601c}
 .capT .cb i{position:absolute;top:0;bottom:0;width:7px;cursor:ew-resize}.capT .cb i.l{left:0}.capT .cb i.r{right:0}
@@ -211,7 +220,7 @@ details summary{cursor:pointer;font-weight:600;min-height:32px}
       <div class="bin" id="bin" aria-label="Media files"></div>
       <select id="model" aria-label="Transcription accuracy"></select>
       <select id="lang" aria-label="Spoken language">
-        <option value="en">English</option><option value="tl">Filipino / Tagalog</option><option value="es">Spanish</option>
+        <option value="">Detect automatically</option><option value="en" selected>English</option><option value="tl">Filipino / Tagalog</option><option value="es">Spanish</option>
         <option value="id">Indonesian</option><option value="ja">Japanese</option><option value="ko">Korean</option>
         <option value="zh">Chinese</option><option value="fr">French</option><option value="de">German</option>
       </select>
@@ -289,6 +298,15 @@ details summary{cursor:pointer;font-weight:600;min-height:32px}
 
   <section class="monitor pane" aria-label="Preview">
     <div class="screen" id="screen"><div id="pool" aria-hidden="true"></div><canvas id="pic" aria-hidden="true"></canvas><canvas id="view" aria-label="Preview"></canvas></div>
+    <div class="zoomBar">
+      <button type="button" class="small" id="pzOut" aria-label="Zoom out of the preview">−</button>
+      <span class="pzLvl" id="pzLvl" aria-live="polite">Fit</span>
+      <button type="button" class="small" id="pzIn" aria-label="Zoom into the preview">+</button>
+      <button type="button" class="small" id="pzFit" title="Show the whole frame">Fit</button>
+      <button type="button" class="small" id="pz1" title="One video pixel per screen pixel">1:1</button>
+      <button type="button" class="small" id="pzFull" title="Full screen (Esc to leave)">Full screen</button>
+      <span class="note" id="pzHint">Ctrl + scroll or pinch to zoom, drag to move</span>
+    </div>
     <div class="transport">
       <button id="play" type="button" aria-label="Play">Play</button>
       <input type="range" id="scrub" min="0" max="1000" value="0" aria-label="Preview time">
@@ -302,7 +320,7 @@ details summary{cursor:pointer;font-weight:600;min-height:32px}
       <label class="rateLbl">Playback speed <select id="rate" aria-label="Playback speed">
         <option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2">2×</option></select></label>
       <span class="tlInfo" id="tlInfo" role="status"></span>
-      <span class="tlZoom"><button type="button" class="small" id="zOut" aria-label="Zoom out">−</button><button type="button" class="small" id="zFit">Fit</button><button type="button" class="small" id="zIn" aria-label="Zoom in">+</button></span>
+      <span class="tlZoom"><button type="button" class="small" id="zOut" aria-label="Zoom out">−</button><button type="button" class="small" id="zFit">Fit</button><button type="button" class="small" id="zIn" aria-label="Zoom in">+</button><button type="button" class="small" id="multiSel" aria-pressed="false" hidden>Multi-select</button><span class="touchEd" hidden><button type="button" class="small" id="tCut">Cut</button><button type="button" class="small" id="tDel">Delete</button><button type="button" class="small" id="tUndo">Undo</button></span></span>
     </div>
     <div class="tlScroll" id="tlScroll">
       <div class="tlInner" id="tlInner" data-tool="sel">
@@ -354,9 +372,10 @@ async function load(plan) {
   const { lib, wasm } = await loadLib();
   const { pipeline, env } = lib;
   env.backends.onnx.wasm.wasmPaths = wasm;
-  env.backends.onnx.wasm.numThreads = 1;
+  env.backends.onnx.wasm.numThreads = self.crossOriginIsolated ? Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) - 1)) : 1; // threads only where the browser allows them
   env.allowRemoteModels = true; env.allowLocalModels = false;
-  env.useBrowserCache = typeof caches !== 'undefined';
+  env.useBrowserCache = false;
+  if (typeof caches !== 'undefined') { try { await caches.open('transformers-cache'); env.useBrowserCache = true; } catch (e) {} } // private windows may refuse the cache: download each time instead of failing
   const files = {};
   const progress_callback = p => {
     if (p.status !== 'progress' || !p.file) return;
@@ -365,7 +384,10 @@ async function load(plan) {
     for (const f of Object.values(files)) { l += f.loaded; t += f.total; }
     postMessage({ type: 'load', loaded: l, total: t });
   };
-  asr = await pipeline('automatic-speech-recognition', plan.id, { device: plan.device, dtype: plan.dtype, progress_callback });
+  for (let i = 0; ; i++) { // a dropped connection mid-download gets one more try; finished files are already cached
+    try { asr = await pipeline('automatic-speech-recognition', plan.id, { device: plan.device, dtype: plan.dtype, progress_callback }); break; }
+    catch (err) { if (i >= 1 || !/fetch|network|load failed|connection|timed? ?out|Unsupported model type/i.test(String(err && err.message || err))) throw err; await new Promise(r => setTimeout(r, 2000)); }
+  }
   asrKey = plan.key;
   return asr;
 }
@@ -408,7 +430,7 @@ self.onmessage = async e => {
   wordMode = e.data.words !== false;
   try {
     let run = await ensure(plan);
-    postMessage({ type: 'ready' });
+    postMessage({ type: 'ready', device: active && active.device });
     normalize(audio);
     const total = audio.length, WIN = 30 * SR;
     let pos = 0, prevText = '';
@@ -422,19 +444,24 @@ self.onmessage = async e => {
       const off = pos / SR, len = (end - pos) / SR;
       let chunks = [];
       if (rms(audio, pos, end) > 0.003) {
-        const piece = audio.slice(pos, end);
-        const go = async () => run(piece, { return_timestamps: wordMode ? 'word' : true, language, task: 'transcribe' });
+        const piece = audio.slice(pos, end), loud = rms(audio, pos, end) > 0.02;
+        const go = async () => run(piece, { return_timestamps: wordMode ? 'word' : true, task: 'transcribe', ...(language ? { language } : {}) });
         let out;
-        try { out = await go(); }
-        catch (err) {
-          if (wordMode) { // this model can't time single words: use phrase timing from here on
-            wordMode = false; postMessage({ type: 'mode', words: false });
+        for (let tries = 0; ; tries++) {
+          try {
             out = await go();
-          } else if (active === plan && plan.fallback) {
-            postMessage({ type: 'note', msg: plan.fallbackMsg || 'Your GPU couldn’t run this model, so it is running on the CPU instead (slower).' });
-            asr = null; asrKey = ''; active = plan.fallback;
-            run = await load(plan.fallback); out = await go();
-          } else throw err;
+            const all = (out.chunks || []).map(c => c.text || '').join(' ');
+            if (active.device === 'webgpu' && loud && (/(.)\1{11,}/.test(all.replace(/\s/g, '')) || (all.trim() && !/[\p{L}\p{N}]/u.test(all)))) throw new Error('the graphics card returned garbage');
+            break;
+          } catch (err) {
+            if (tries > 3) throw err;
+            if (active === plan && plan.fallback) { // first: leave a graphics card that can't run it (or the Best model) for the fallback, same timing mode
+              postMessage({ type: 'note', msg: plan.fallbackMsg || 'Your graphics card couldn’t run this model, so it is running on the CPU instead (slower).' });
+              asr = null; asrKey = ''; active = plan.fallback; run = await load(plan.fallback); continue;
+            }
+            if (wordMode) { wordMode = false; postMessage({ type: 'mode', words: false }); continue; } // then: this model can't time single words, so phrase timing
+            throw err;
+          }
         }
         for (const c of out.chunks || []) {
           const s = off + Math.min(len, c.timestamp[0] ?? 0);
@@ -448,7 +475,7 @@ self.onmessage = async e => {
           prevText = txt;
         }
       }
-      postMessage({ type: 'part', chunks, words: wordMode, done: end / total, at: end / SR });
+      postMessage({ type: 'part', chunks, words: wordMode, done: end / total, at: end / SR, device: active && active.device });
       pos = end;
     }
     postMessage({ type: 'done', words: wordMode });
@@ -865,13 +892,18 @@ function drawCore(st) {
 
 /* ---------- preview ---------- */
 const view = $('view'); let T = 0, playing = false, t0 = 0, lastKey = '';
+const ZM = {z: 1, cx: 0.5, cy: 0.5}; // preview zoom (1 = whole frame) and the frame point at the centre (0 to 1 across and down)
+function viewTf(W, H) { // canvas transform for the zoom; past 1 frame pixel per screen pixel, pixels are shown as hard squares to inspect
+  return {z: ZM.z, ox: W / 2 - ZM.cx * W * ZM.z, oy: H / 2 - ZM.cy * H * ZM.z, smooth: W * ZM.z / S.w < 1.5};
+}
 function paint(force) {
   drawPic();
   const r = $('screen').getBoundingClientRect(), dpr = Math.min(2, devicePixelRatio || 1);
   const W = Math.round(r.width * dpr), H = Math.round(r.height * dpr);
   if (view.width !== W || view.height !== H) { view.width = W; view.height = H; force = true; }
-  const st = state(T), k = keyOf(st) + S.w + 'x' + S.h;
-  if (k !== lastKey || force) { lastKey = k; const c = view.getContext('2d'); c.clearRect(0, 0, W, H); c.drawImage(draw(st), 0, 0, W, H); }
+  const st = state(T), k = keyOf(st) + S.w + 'x' + S.h + '|' + ZM.z + ',' + ZM.cx + ',' + ZM.cy;
+  if (k !== lastKey || force) { lastKey = k; const c = view.getContext('2d'), vt = viewTf(W, H);
+    c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, W, H); c.setTransform(vt.z, 0, 0, vt.z, vt.ox, vt.oy); c.imageSmoothingEnabled = vt.smooth; c.drawImage(draw(st), 0, 0, W, H); c.setTransform(1, 0, 0, 1, 0, 0); }
   const sc = $('scrub'), mx = Math.max(1000, Math.round(span() * S.fps)); if (+sc.max !== mx) sc.max = mx; // one step = one frame
   $('time').textContent = fmt(T); sc.value = span() ? Math.round(T / span() * mx) : 0;
   const li = st.li; document.querySelectorAll('#lines button').forEach(b => b.classList.toggle('on', +b.dataset.i === li));
@@ -950,13 +982,14 @@ function drawPic() {
   const W = view.width, H = view.height; if (pic.width !== W || pic.height !== H) { pic.width = W; pic.height = H; }
   const c = pic.getContext('2d');
   if (!CLIPS.length) { c.clearRect(0, 0, W, H); return; }
-  c.fillStyle = '#000'; c.fillRect(0, 0, W, H);
+  c.setTransform(1, 0, 0, 1, 0, 0); c.fillStyle = '#000'; c.fillRect(0, 0, W, H);
+  const vt = viewTf(W, H); c.imageSmoothingEnabled = vt.smooth;
   for (const L of layersAt(T)) {
     const m = med(L.m); let src = null, sw = 0, sh = 0;
     if (m.kind === 'image') { src = m.bmp; sw = m.w; sh = m.h; }
     else { const e = ELS.get(L.id + 'v'); if (e && e.el.readyState >= 2) { src = e.el; sw = e.el.videoWidth; sh = e.el.videoHeight; } }
     if (!src || !sw) continue;
-    drawClip(c, L, sw, sh, W / S.w, x => x.drawImage(src, 0, 0, sw, sh));
+    drawClip(c, L, sw, sh, W / S.w, x => x.drawImage(src, 0, 0, sw, sh), vt);
   }
 }
 let EXPORTING = false, RATE = 1; // RATE: preview playback speed (does not change the export)
@@ -1008,6 +1041,62 @@ document.addEventListener('keydown', e => {
 });
 $('scrub').oninput = e => { pause(); seek(e.target.value / e.target.max * span()); };
 new ResizeObserver(() => paint(true)).observe($('screen'));
+{ // preview zoom
+  const scr = $('screen');
+  const maxZ = () => { const r = scr.getBoundingClientRect(), dpr = Math.min(2, devicePixelRatio || 1); return Math.max(8, 4 * S.w / Math.max(1, r.width * dpr)); };
+  const clampC = () => { const h = 0.5 / ZM.z; ZM.cx = Math.min(1 - h, Math.max(h, ZM.cx)); ZM.cy = Math.min(1 - h, Math.max(h, ZM.cy)); };
+  const show = (np) => {
+    clampC(); scr.classList.toggle('zoomed', ZM.z > 1.001);
+    $('pzLvl').textContent = ZM.z > 1.001 ? (ZM.z < 10 ? ZM.z.toFixed(1) : Math.round(ZM.z)) + '×' : 'Fit'; $('pzFit').disabled = ZM.z <= 1.001; $('pzOut').disabled = ZM.z <= 1.001; $('pzIn').disabled = ZM.z >= maxZ() - 1e-3;
+    if (np !== true) { lastKey = ''; paint(true); }
+  };
+  const zoomAt = (z, px = 0.5, py = 0.5) => { // px, py: the point on the screen (0 to 1) that stays put
+    z = Math.max(1, Math.min(maxZ(), z)); if (Math.abs(z - 1) < 0.02) z = 1;
+    const fx = ZM.cx + (px - 0.5) / ZM.z, fy = ZM.cy + (py - 0.5) / ZM.z;
+    ZM.z = z; ZM.cx = fx - (px - 0.5) / z; ZM.cy = fy - (py - 0.5) / z; show();
+  };
+  const rel = e => { const r = scr.getBoundingClientRect(); return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height]; };
+  $('pzIn').onclick = () => zoomAt(ZM.z * 1.5); $('pzOut').onclick = () => zoomAt(ZM.z / 1.5);
+  $('pzFit').onclick = () => { ZM.z = 1; ZM.cx = ZM.cy = 0.5; show(); };
+  $('pz1').onclick = () => { const r = scr.getBoundingClientRect(), dpr = Math.min(2, devicePixelRatio || 1); zoomAt(S.w / (r.width * dpr)); };
+  scr.addEventListener('wheel', e => {
+    if (e.ctrlKey || e.metaKey) { e.preventDefault(); const [px, py] = rel(e); zoomAt(ZM.z * Math.exp(-e.deltaY * (e.deltaMode ? 0.05 : 0.002)), px, py); } // Ctrl + wheel, and trackpad pinch
+    else if (ZM.z > 1.001) { e.preventDefault(); const r = scr.getBoundingClientRect(); ZM.cx += e.deltaX / r.width / ZM.z; ZM.cy += e.deltaY / r.height / ZM.z; show(); } // zoomed in: scrolling moves around
+  }, {passive: false});
+  scr.addEventListener('dblclick', e => { const [px, py] = rel(e); if (ZM.z > 1.001) $('pzFit').onclick(); else { const r = scr.getBoundingClientRect(), dpr = Math.min(2, devicePixelRatio || 1); zoomAt(Math.max(2, S.w / (r.width * dpr)), px, py); } });
+  const P = new Map(); let pin = null;
+  const pinState = () => { const [a, b] = [...P.values()]; return {d: Math.hypot(a.x - b.x, a.y - b.y), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2}; };
+  scr.addEventListener('pointerdown', e => {
+    if (e.button) return;
+    P.set(e.pointerId, {x: e.clientX, y: e.clientY});
+    if (P.size === 2) pin = {...pinState(), z: ZM.z};
+    if (ZM.z > 1.001 || P.size === 2) { try { scr.setPointerCapture(e.pointerId); } catch (x) {} scr.classList.add('panning'); e.preventDefault(); }
+  });
+  scr.addEventListener('pointermove', e => {
+    const p = P.get(e.pointerId); if (!p) return;
+    const r = scr.getBoundingClientRect();
+    if (P.size === 2 && pin) { // two fingers: pinch to zoom around their middle, and move with them
+      p.x = e.clientX; p.y = e.clientY; const n = pinState();
+      ZM.cx -= (n.x - pin.x) / r.width / ZM.z; ZM.cy -= (n.y - pin.y) / r.height / ZM.z;
+      zoomAt(pin.z * n.d / Math.max(1, pin.d), (n.x - r.left) / r.width, (n.y - r.top) / r.height); pin.x = n.x; pin.y = n.y; return;
+    }
+    if (ZM.z > 1.001 && P.size === 1) { ZM.cx -= (e.clientX - p.x) / r.width / ZM.z; ZM.cy -= (e.clientY - p.y) / r.height / ZM.z; show(); }
+    p.x = e.clientX; p.y = e.clientY;
+  });
+  const up = e => { P.delete(e.pointerId); if (P.size < 2) pin = null; if (!P.size) scr.classList.remove('panning'); };
+  scr.addEventListener('pointerup', up); scr.addEventListener('pointercancel', up);
+  const mon = scr.closest('.monitor'), fsOn = () => document.fullscreenElement || document.webkitFullscreenElement;
+  if (!(document.fullscreenEnabled || document.webkitFullscreenEnabled)) $('pzFull').hidden = true; // iPhone Safari: no full screen for pages
+  $('pzFull').onclick = () => {
+    if (fsOn()) (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+    else (mon.requestFullscreen || mon.webkitRequestFullscreen).call(mon);
+  };
+  const fsChange = () => { $('pzFull').textContent = fsOn() ? 'Exit full screen' : 'Full screen'; setTimeout(() => paint(true), 50); };
+  document.addEventListener('fullscreenchange', fsChange); document.addEventListener('webkitfullscreenchange', fsChange);
+  if (matchMedia('(pointer: coarse)').matches) $('pzHint').textContent = 'Pinch to zoom, drag with one finger to move, double-tap to switch';
+  setTimeout(() => { window.__capTest.zoom = (z, cx, cy) => { ZM.z = z; ZM.cx = cx; ZM.cy = cy; show(); return {...ZM}; }; window.__capTest.zoomGet = () => ({...ZM}); }); // test hooks, once the page has set them up
+  show(true); // buttons only: the page paints once it is ready
+}
 
 /* ---------- adding media ---------- */
 const KIND = f => /^image\//.test(f.type) || /\.(png|jpe?g|webp|gif|bmp|avif)$/i.test(f.name) ? 'image'
@@ -1394,7 +1483,7 @@ function syncQualNote() {
 $('expQ').addEventListener('change', () => { try { localStorage.setItem('cr2.expQ2', $('expQ').value); } catch (e) {} syncQualNote(); });
 async function pickEncoder(family, w, h, fps, bitrate, q) {
   const lists = {
-    avc: ['avc1.640034', 'avc1.640033', 'avc1.640032', 'avc1.64002A', 'avc1.4D0034'],
+    avc: ['avc1.640034', 'avc1.640033', 'avc1.640032', 'avc1.64002A', 'avc1.4D0034', 'avc1.4D4033', 'avc1.42E034', 'avc1.42E033', 'avc1.42E01F'], // High, then Main, then Constrained Baseline (Firefox's OpenH264)
     hevc: ['hvc1.1.6.L156.B0', 'hvc1.1.6.L153.B0', 'hvc1.1.6.L150.B0'],
     vp9: ['vp09.00.51.08', 'vp09.00.50.08', 'vp09.00.41.08'],
     av1: ['av01.0.12M.08', 'av01.0.09M.08', 'av01.0.08M.08']
@@ -1433,7 +1522,99 @@ async function videoSource(m) { // a video file's index, for reading any frame s
     bits: vt.bitrate || samples.reduce((a, x) => a + x.size, 0) * 8 / dur,
     fam: /^avc|^h264/i.test(vt.codec) ? 'avc' : /^hvc|^hev/i.test(vt.codec) ? 'hevc' : /^vp09/i.test(vt.codec) ? 'vp9' : /^av01/i.test(vt.codec) ? 'av1' : 'avc'};
 }
-function frameReader(vs, t0) { // decodes forward from the keyframe before t0; at(t) gives the frame showing at t
+async function elementSource(m) { // for browsers without VideoDecoder, or files it can't read (WebM, mirrored): the browser's own player
+  const v = await openEl(m);
+  const vs = {m, element: true, W: v.videoWidth, H: v.videoHeight, DW: v.videoWidth, DH: v.videoHeight, ROT: 0, fps: 30, bits: 0, fam: 'avc', spare: v};
+  return vs;
+}
+const LIVE_EL = new Set(); // players made for an export, removed when it ends however it ends
+function openEl(m) {
+  return new Promise((res, rej) => {
+    const v = document.createElement('video'); let done = false;
+    v.muted = true; v.playsInline = true; v.setAttribute('playsinline', ''); v.preload = 'auto';
+    v.style.cssText = 'position:fixed;left:0;top:0;width:2px;height:2px;opacity:0;pointer-events:none;z-index:-1';
+    document.body.append(v); LIVE_EL.add(v); // a player on the page shows each new frame; one off the page can lag several frames behind
+    const fail = () => { if (done) return; done = true; v.remove(); rej(new Error(`This browser can’t read ${m.name}. In Premiere, export it as H.264 MP4 and add that file instead.`)); };
+    const to = setTimeout(fail, 30000);
+    v.onerror = fail;
+    v.onloadeddata = async () => {
+      if (done) return;
+      if (!v.videoWidth) { clearTimeout(to); v.remove(); fail(); return; }
+      try { await v.play(); } catch (e) {} v.pause(); // some phones show no picture until the video has played once
+      clearTimeout(to); done = true; res(v);
+    };
+    v.src = m.url; v.load();
+  });
+}
+function elementReader(vs) { // seeks the player to each frame's time and draws what it shows
+  let el = vs.spare || null, cur = null; vs.spare = null;
+  const seek = t => new Promise(res => { // done once the seek is over and, where the browser can say so, the new frame is on show
+    let seeked = false, shown = !el.requestVideoFrameCallback, fin = false;
+    const to = setTimeout(end, 8000);
+    function end() { if (fin) return; fin = true; clearTimeout(to); el.removeEventListener('seeked', onSeek); res(); }
+    function onSeek() { seeked = true; if (shown) end(); else setTimeout(end, 1000); }
+    if (!shown) el.requestVideoFrameCallback(() => { shown = true; if (seeked) end(); });
+    el.addEventListener('seeked', onSeek); el.currentTime = t;
+  });
+  return {
+    free: true,
+    get curT() { return cur; },
+    async at(t) {
+      if (!el) el = await openEl(vs.m);
+      const tt = Math.max(0, Math.min(t + 1e-3, (el.duration || t + 1) - 1e-3)); // a hair past the frame's start, so rounding never lands on the one before
+      if (cur === null || Math.abs(cur - tt) > 1e-6) { await seek(tt); cur = tt; }
+      return el.readyState >= 2 ? el : null;
+    },
+    close() { if (el) { el.removeAttribute('src'); try { el.load(); } catch (e) {} el.remove(); el = null; } }
+  };
+}
+const WASM_ENC = `let enc = null;
+onmessage = e => { const d = e.data;
+  try {
+    if (d.t === 'init') {
+      for (const u of d.urls) { try { importScripts(u); break; } catch (x) {} }
+      if (!self.HME) { postMessage({t: 'err', m: 'load'}); return; }
+      HME.createH264MP4Encoder().then(en => { enc = en; Object.assign(enc, d.cfg); enc.initialize(); postMessage({t: 'ready'}); }, x => postMessage({t: 'err', m: String(x && x.message || x)}));
+    } else if (d.t === 'f') { enc.addFrameYuv(new Uint8Array(d.b)); postMessage({t: 'ack', b: d.b}, [d.b]); }
+    else if (d.t === 'end') { enc.finalize(); const out = enc.FS.readFile(enc.outputFilename); try { enc.FS.unlink(enc.outputFilename); } catch (x) {} enc.delete(); enc = null; postMessage({t: 'done', b: out.buffer}, [out.buffer]); }
+  } catch (x) { postMessage({t: 'err', m: String(x && x.message || x)}); }
+};`;
+async function wasmVideoEncoder(W, H, fps, bitrate) { // H.264 in WebAssembly, in a worker: for browsers without a video encoder (Firefox for Android, older Safari)
+  const base = new URL('./', document.baseURI).href;
+  const w = new Worker(URL.createObjectURL(new Blob([WASM_ENC], {type: 'text/javascript'})));
+  const free = [], size = W * H * 3 / 2; let waiting = null, err = null, finish = null, inflight = 0;
+  for (let i = 0; i < 3; i++) free.push(new Uint8Array(size));
+  const ready = new Promise((res, rej) => {
+    w.onmessage = e => { const d = e.data;
+      if (d.t === 'ready') res();
+      else if (d.t === 'ack') { inflight--; free.push(new Uint8Array(d.b)); if (waiting) { const r = waiting; waiting = null; r(); } }
+      else if (d.t === 'done') { if (finish) finish.res(d.b); }
+      else if (d.t === 'err') { err = new Error(d.m === 'load' ? 'The video encoder file (vendor/h264-mp4-encoder.web.js) could not be loaded. Upload it to your GitHub repository (next to index.html is fine), then press Ctrl+F5.' : 'The built-in video encoder failed: ' + d.m); rej(err); if (finish) finish.rej(err); if (waiting) { const r = waiting; waiting = null; r(); } }
+    };
+    w.onerror = e => { e.preventDefault && e.preventDefault(); err = err || new Error('The built-in video encoder stopped (the device may be out of memory). Try a smaller quality.'); rej(err); if (finish) finish.rej(err); if (waiting) { const r = waiting; waiting = null; r(); } };
+  });
+  w.postMessage({t: 'init', urls: [base + 'vendor/h264-mp4-encoder.web.js', base + 'h264-mp4-encoder.web.js'],
+    cfg: {width: W, height: H, frameRate: Math.round(fps), kbps: Math.round(bitrate / 1000), speed: 10, groupOfPictures: Math.max(1, Math.round(fps * 2))}});
+  try { await ready; } catch (e) { w.terminate(); throw e; }
+  return {
+    async buffer() { while (!free.length) { if (err) throw err; await new Promise(r => { waiting = r; }); } if (err) throw err; return free.pop(); },
+    send(b) { inflight++; w.postMessage({t: 'f', b: b.buffer}, [b.buffer]); },
+    finish() { return new Promise((res, rej) => { if (err) return rej(err); finish = {res, rej}; w.postMessage({t: 'end'}); }).finally(() => w.terminate()); },
+    close() { w.terminate(); }
+  };
+}
+async function addWasmVideo(buf, muxer, W, H, fps) { // the encoder's MP4 opened up, and its frames copied into ours next to the sound
+  const file = new File([buf], 'v.mp4'), {mp4, info} = await openSource(file), vt = info.videoTracks[0];
+  const vtrak = mp4.getTrackById(vt.id), entry = vtrak.mdia.minf.stbl.stsd.entries[0], data = new Uint8Array(buf);
+  const desc = boxPayload(entry.avcC), dur = Math.round(1e6 / fps), ls = (desc[4] & 3) + 1;
+  const isIdr = (o, n) => { for (let p = o; p + ls < o + n;) { let len = 0; for (let k = 0; k < ls; k++) len = len * 256 + data[p + k]; if ((data[p + ls] & 31) === 5) return true; p += ls + len; } return false; };
+  // its MP4 marks every frame as a keyframe, which breaks seeking in players and Premiere: look inside each frame instead
+  vtrak.samples.forEach((s, i) => muxer.addVideoChunkRaw(data.subarray(s.offset, s.offset + s.size), isIdr(s.offset, s.size) ? 'key' : 'delta', Math.round(i * 1e6 / fps), dur,
+    i === 0 ? {decoderConfig: {codec: vt.codec, codedWidth: W, codedHeight: H, description: desc}} : undefined));
+  return vt.codec;
+}
+function frameReader(vs, t0) {
+  if (vs.element) return elementReader(vs); // decodes forward from the keyframe before t0; at(t) gives the frame showing at t
   const {samples, pts, vscale} = vs, q = []; let err = null, cur = null, eof = false, flushP = null, i = 0;
   for (let k = 0; k < samples.length; k++) if (samples[k].is_sync && pts[k] <= t0 + 1e-4) i = k;
   const dec = new VideoDecoder({output: f => q.push(f), error: e => { err = e; }}); dec.configure(vs.dcfg);
@@ -1481,21 +1662,64 @@ async function tryAudioEnc(cfg) { // asks, then really encodes a moment of silen
     return ok && !err;
   } catch (e) { return false; }
 }
-async function pickAudioEnc() { // AAC plays everywhere (Premiere, Windows, phones); Windows only encodes it at 96–192 kbps
-  if (!('AudioEncoder' in window)) return null;
+let AACW = null; // FFmpeg's AAC encoder in WebAssembly (vendor/aac.wasm.js): for browsers without one of their own (Firefox, Linux, older Safari)
+async function loadAacWasm() {
+  if (AACW) return AACW;
+  const base = new URL('./', document.baseURI).href;
+  for (const u of [base + 'vendor/aac.wasm.js', base + 'aac.wasm.js']) { try { const m = await import(u); AACW = await m.default(); return AACW; } catch (e) {} }
+  return null;
+}
+const FREQS = [96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350];
+const ascOf = (rate, ch) => { const fi = FREQS.indexOf(rate); return new Uint8Array([(2 << 3) | (fi >> 1), ((fi & 1) << 7) | (ch << 3)]); }; // AAC-LC AudioSpecificConfig
+async function pickAudioEnc() { // AAC plays everywhere (Premiere, Windows, phones): the browser's encoder if it has one, else the bundled one
   const force = window.__audForce;
-  if (!force || force === 'aac') for (const sampleRate of [48000, 44100]) for (const bitrate of [192000, 160000, 128000, 96000]) {
+  if ('AudioEncoder' in window && (!force || force === 'aac')) for (const sampleRate of [48000, 44100]) for (const bitrate of [192000, 160000, 128000, 96000]) {
     const cfg = {codec: 'mp4a.40.2', sampleRate, numberOfChannels: 2, bitrate};
     if (await tryAudioEnc(cfg)) return {cfg, mux: 'aac'};
   }
-  const cfg = {codec: 'opus', sampleRate: 48000, numberOfChannels: 2, bitrate: 192000};
-  if (await tryAudioEnc(cfg)) return {cfg, mux: 'opus'};
+  if (!force || force === 'wasm') {
+    const m = await loadAacWasm();
+    if (m) { const h = m._ae_create(48000, 2, 192000); if (h) { m._ae_destroy(h); return {cfg: {codec: 'mp4a.40.2', sampleRate: 48000, numberOfChannels: 2, bitrate: 192000}, mux: 'aac', wasm: true}; } }
+  }
+  if ('AudioEncoder' in window) { const cfg = {codec: 'opus', sampleRate: 48000, numberOfChannels: 2, bitrate: 192000}; if (await tryAudioEnc(cfg)) return {cfg, mux: 'opus'}; }
   return null;
 }
 async function encodeAudio(buf, plan, muxer) {
-  let err = null; const rate = plan.cfg.sampleRate;
-  const enc = new AudioEncoder({output: (chunk, meta) => muxer.addAudioChunk(chunk, meta), error: e => { err = e; }}); enc.configure(plan.cfg);
-  const L = buf.getChannelData(0), R = buf.getChannelData(1), step = Math.round(rate / 10);
+  const rate = plan.cfg.sampleRate, L = buf.getChannelData(0), R = buf.getChannelData(1), step = Math.round(rate / 10), asc = ascOf(rate, 2);
+  if (plan.wasm) { // bundled encoder: ADTS frames out, unwrapped into raw AAC frames for the MP4
+    const m = AACW, h = m._ae_create(rate, 2, plan.cfg.bitrate); if (!h) throw new Error('The AAC encoder could not start.');
+    const fdur = 1024 / rate * 1e6; let n = 0;
+    const take = () => {
+      const len = m._ae_output_len(h); if (!len) return;
+      const p = m._ae_output_ptr(h), bytes = m.HEAPU8.slice(p, p + len); m._ae_output_reset(h);
+      for (let o = 0; o + 7 <= bytes.length;) {
+        if (bytes[o] !== 0xFF || (bytes[o + 1] & 0xF0) !== 0xF0) { o++; continue; }
+        const hl = (bytes[o + 1] & 1) ? 7 : 9, fl = ((bytes[o + 3] & 3) << 11) | (bytes[o + 4] << 3) | (bytes[o + 5] >> 5);
+        if (fl < hl || o + fl > bytes.length) break;
+        muxer.addAudioChunkRaw(bytes.subarray(o + hl, o + fl), 'key', Math.round(n * fdur), Math.round(fdur),
+          n === 0 ? {decoderConfig: {codec: 'mp4a.40.2', sampleRate: rate, numberOfChannels: 2, description: asc}} : undefined);
+        n++; o += fl;
+      }
+    };
+    try {
+      for (let off = 0; off < buf.length; off += step) {
+        if (CANCEL_EXP) throw new Error('Export cancelled.');
+        const k = Math.min(step, buf.length - off), at = m._ae_input(h, k) >> 2, heap = m.HEAPF32; // read the heap after the call: memory may grow
+        heap.set(L.subarray(off, off + k), at); heap.set(R.subarray(off, off + k), at + k);
+        if (m._ae_encode(h, k) < 0) throw new Error('The AAC encoder failed.');
+        take(); if (off % (step * 20) === 0) await tick0();
+      }
+      if (m._ae_flush(h) < 0) throw new Error('The AAC encoder failed.');
+      take();
+    } finally { m._ae_destroy(h); }
+    return;
+  }
+  let err = null;
+  const enc = new AudioEncoder({output: (chunk, meta) => {
+    if (plan.mux === 'aac' && meta && meta.decoderConfig) meta = {...meta, decoderConfig: {...meta.decoderConfig, description: asc}}; // our own header: Safari 26 writes a wrong one
+    muxer.addAudioChunk(chunk, meta);
+  }, error: e => { err = e; }});
+  enc.configure(plan.cfg);
   for (let off = 0; off < buf.length; off += step) {
     if (err) throw err; if (CANCEL_EXP) { enc.close(); throw new Error('Export cancelled.'); }
     const n = Math.min(step, buf.length - off), data = new Float32Array(n * 2); data.set(L.subarray(off, off + n), 0); data.set(R.subarray(off, off + n), n);
@@ -1518,18 +1742,26 @@ function rgbaToI420(px, W, H, out) { // BT.709, video range: the same colours th
   }
 }
 async function exportEdit(quality, saveTo, onProgress) {
+  try { return await exportEdit0(quality, saveTo, onProgress); }
+  finally { for (const v of LIVE_EL) { v.removeAttribute('src'); try { v.load(); } catch (e) {} v.remove(); } LIVE_EL.clear(); }
+}
+async function exportEdit0(quality, saveTo, onProgress) {
   CANCEL_EXP = false;
   if (!(await window.libsReady)) throw new Error('The video export files could not be loaded. Upload mp4box.all.min.js and mp4-muxer.js to your GitHub repository (next to index.html is fine), then press Ctrl+F5.');
-  if (!('VideoEncoder' in window) || !('VideoDecoder' in window)) throw new Error('This browser cannot encode video. Use Chrome or Edge on a computer.');
   const END = tlEnd(); if (!(END > 0)) throw new Error('The timeline is empty. Add a video first.');
   const QZ = qualSize(quality), W = QZ.w, H = QZ.h, fps = S.fps, N = Math.max(1, Math.ceil(END * fps - 1e-6)); // exact size of the chosen quality
   const vclips = CLIPS.filter(c => isV(c.tr) && c.on), aclips = CLIPS.filter(c => !isV(c.tr) && c.on && med(c.m).hasAudio && gainOf(c) > 0);
   const SRCS = new Map();
-  for (const c of vclips) { const m = med(c.m); if (m.kind === 'video' && !SRCS.has(m.id)) SRCS.set(m.id, await videoSource(m)); }
+  const force = window.__expForce || {}, hasDec = 'VideoDecoder' in window && 'EncodedVideoChunk' in window && !force.element;
+  for (const c of vclips) { const m = med(c.m); if (m.kind !== 'video' || SRCS.has(m.id)) continue;
+    let vs = null, why = null;
+    if (hasDec) try { vs = await videoSource(m); } catch (e) { why = e; } // fastest and exact: straight from the file
+    if (!vs) try { vs = await elementSource(m); } catch (e) { throw why || e; } // otherwise the browser's own player
+    SRCS.set(m.id, vs); }
   const v1 = vclips.find(c => c.tr === 'V1' && SRCS.has(c.m)) || vclips.find(c => SRCS.has(c.m)), main = v1 ? SRCS.get(v1.m) : null;
   const bitrate = qualBitrate(W, H, fps), qs = {cbr: true}; // the chosen quality's bitrate, held constant where the encoder allows
-  const enc = await pickEncoder(main ? main.fam : 'avc', W, H, fps, bitrate, qs);
-  if (!enc) throw new Error(`This browser can't encode ${W}×${H} video. Try Chrome or Edge, or a smaller output size.`);
+  const wc = 'VideoEncoder' in window && 'VideoFrame' in window && !force.wasm;
+  const enc = (wc && await pickEncoder(main ? main.fam : 'avc', W, H, fps, bitrate, qs)) || {wasm: true, family: 'avc', mode: 'average', cfg: {codec: 'avc1.42'}, q: null}; // no usable video encoder: the bundled one
   // sound: every audio clip mixed down, then encoded once (AAC where the browser has it, otherwise Opus)
   let aplan = null, mix = null;
   if (aclips.length) {
@@ -1597,9 +1829,9 @@ async function exportEdit(quality, saveTo, onProgress) {
       x.translate(sw / 2, sh / 2); x.rotate(L.vs.ROT * Math.PI / 180); x.drawImage(L.f, -L.vs.W / 2, -L.vs.H / 2, L.vs.W, L.vs.H);
     });
   };
-  let encErr = null, ovKey = null, ov = null, yuvFrames = 0, rgbFrames = 0;
-  const encoder = new VideoEncoder({output: (chunk, meta) => muxer.addVideoChunk(chunk, meta), error: e => { encErr = e; }});
-  encoder.configure(enc.cfg);
+  let encErr = null, ovKey = null, ov = null, yuvFrames = 0, rgbFrames = 0, encoder = null, wv = null;
+  if (enc.wasm) { onProgress(0, 0, 'Starting the built-in video encoder…'); wv = await wasmVideoEncoder(W, H, fps, bitrate); }
+  else { encoder = new VideoEncoder({output: (chunk, meta) => muxer.addVideoChunk(chunk, meta), error: e => { encErr = e; }}); encoder.configure(enc.cfg); }
   const gop = Math.max(1, Math.round(fps * 2)), RD = new Map(), t0 = performance.now();
   try {
     for (let i = 0; i < N; i++) {
@@ -1613,19 +1845,22 @@ async function exportEdit(quality, saveTo, onProgress) {
         if (m.kind === 'image') { fr.push({c, img: m.bmp, w: m.w, h: m.h}); continue; }
         const vs = SRCS.get(m.id), ds = c.in + (t - c.st) * c.sp;
         let r = RD.get(c.id);
-        if (r && r.curT !== null && (ds < r.curT - 0.02 || ds > r.curT + 3)) { r.close(); r = null; }
+        if (r && !r.free && r.curT !== null && (ds < r.curT - 0.02 || ds > r.curT + 3)) { r.close(); r = null; }
         if (!r) { r = frameReader(vs, ds); RD.set(c.id, r); }
         const f = await r.at(ds); if (f) fr.push({c, f, vs});
       }
       const st = state(t), k = keyOf(st), one = fr.length === 1 && fr[0].f ? fr[0] : null;
       let out = null;
-      if (one && !one.vs.ROT && W === S.w && H === S.h && isPlain(one.c, one.vs.DW, one.vs.DH) && /^(I420|NV12)$/.test(one.f.format || '') && one.f.visibleRect && one.f.visibleRect.width === W && one.f.visibleRect.height === H) {
+      if (one && !wv && !one.vs.ROT && W === S.w && H === S.h && isPlain(one.c, one.vs.DW, one.vs.DH) && /^(I420|NV12)$/.test(one.f.format || '') && one.f.visibleRect && one.f.visibleRect.width === W && one.f.visibleRect.height === H) {
         const key = k + '|' + one.c.m; if (key !== ovKey) { ov = st.li >= 0 ? makeOverlay(st, one.f.colorSpace) : null; ovKey = key; }
         out = await composeYUV(one.f, ov, ts); yuvFrames++;
       } else {
         cx.fillStyle = '#000'; cx.fillRect(0, 0, W, H);
         for (const L of fr) drawLayer(L);
         if (st.li >= 0) cx.drawImage(draw(st), 0, 0, W, H);
+        if (wv) { const b = await wv.buffer(); rgbaToI420(cx.getImageData(0, 0, W, H).data, W, H, b); wv.send(b); rgbFrames++;
+          if (i % 10 === 0) { const el2 = (performance.now() - t0) / 1000; onProgress(i / N, el2 / Math.max(1, i) * (N - i)); }
+          await tick0(); continue; }
         rgbaToI420(cx.getImageData(0, 0, W, H).data, W, H, yuv);
         out = new VideoFrame(yuv, {format: 'I420', codedWidth: W, codedHeight: H, timestamp: ts, duration: dur,
           colorSpace: {primaries: 'bt709', transfer: 'bt709', matrix: 'bt709', fullRange: false}});
@@ -1636,16 +1871,17 @@ async function exportEdit(quality, saveTo, onProgress) {
       encoder.encode(out, eo); out.close();
       if (i % 10 === 0) { const el2 = (performance.now() - t0) / 1000; onProgress(i / N, el2 / Math.max(1, i) * (N - i)); }
     }
-    await encoder.flush();
-    if (encErr) throw encErr;
+    if (wv) { onProgress(1, 0, 'Finishing the video file…'); const b = await wv.finish(); wv = null; enc.cfg.codec = await addWasmVideo(b, muxer, W, H, fps); }
+    else { await encoder.flush(); if (encErr) throw encErr; }
   } finally {
     for (const r of RD.values()) r.close();
-    try { if (encoder.state !== 'closed') encoder.close(); } catch (e) {}
+    if (wv) wv.close();
+    try { if (encoder && encoder.state !== 'closed') encoder.close(); } catch (e) {}
   }
   muxer.finalize();
   onProgress(1, 0);
-  return {frames: N, w: W, h: H, fps, bitrate, mode: enc.mode, p: QZ.p, codec: enc.cfg.codec, audio: aplan ? aplan.mux : null, audioKbps: aplan ? aplan.cfg.bitrate / 1000 : 0, audioWanted: aclips.length > 0,
-    yuvFrames, rgbFrames, buffer: saveTo ? null : target.buffer};
+  return {frames: N, w: W, h: H, fps, bitrate, mode: enc.mode, p: QZ.p, codec: enc.cfg.codec, audio: aplan ? aplan.mux : null, audioWasm: !!(aplan && aplan.wasm), audioKbps: aplan ? aplan.cfg.bitrate / 1000 : 0, audioWanted: aclips.length > 0,
+    yuvFrames, rgbFrames, wasmVideo: !!enc.wasm, elementSources: [...SRCS.values()].filter(v => v.element).length, buffer: saveTo ? null : target.buffer};
 }
 $('exportVid').onclick = async () => {
   if (!CLIPS.length || EXPORTING) return;
@@ -1670,11 +1906,17 @@ $('exportVid').onclick = async () => {
       msg.textContent = stage || `Exporting… ${Math.round(p * 100)}%` + (left > 1 ? ` (about ${left > 90 ? Math.round(left / 60) + ' min' : Math.round(left) + ' s'} left)` : '') + ' Keep this tab open.';
     });
     if (stream) await stream.close();
-    if (tmpHandle) saveFile(await tmpHandle.getFile(), name); else if (!stream) saveFile(new Blob([r.buffer], {type: 'video/mp4'}), name);
-    msg.textContent = `Saved ${name}: ${r.p ? r.p + 'p, ' : ''}${r.w} × ${r.h}, ${Math.round(r.fps * 100) / 100} fps, ${r.frames} frames, ${/^avc/.test(r.codec) ? 'H.264' : /^hvc|^hev/.test(r.codec) ? 'H.265' : r.codec.split('.')[0].toUpperCase()} ${mbps(r.bitrate)} ${r.mode === 'constant' ? 'constant' : 'average'}` + (r.audio === 'aac' ? `, sound AAC ${r.audioKbps} kbps` : r.audio === 'opus' ? ', sound Opus' : ', no sound') + '.'
-      + (r.audio === 'opus' ? ' This browser can’t make AAC sound, so the sound is Opus: VLC and browsers play it, but Premiere and the Windows player don’t. Try Chrome or Edge on Windows or a Mac.' : '')
+    let outFile = null;
+    if (tmpHandle) outFile = await tmpHandle.getFile(); else if (!stream) outFile = new Blob([r.buffer], {type: 'video/mp4'});
+    if (outFile) saveFile(outFile, name);
+    msg.textContent = `Saved ${name}: ${r.p ? r.p + 'p, ' : ''}${r.w} × ${r.h}, ${Math.round(r.fps * 100) / 100} fps, ${r.frames} frames, ${/^avc/.test(r.codec) ? 'H.264' : /^hvc|^hev/.test(r.codec) ? 'H.265' : r.codec.split('.')[0].toUpperCase()} ${mbps(r.bitrate)} ${r.mode === 'constant' ? 'constant' : 'average'}${r.wasmVideo ? ' (built-in encoder)' : ''}` + (r.audio === 'aac' ? `, sound AAC ${r.audioKbps} kbps` + (r.audioWasm ? ' (built-in encoder)' : '') : r.audio === 'opus' ? ', sound Opus' : ', no sound') + '.'
+      + (r.audio === 'opus' ? ' The AAC encoder file (vendor/aac.wasm.js) didn’t load, so the sound is Opus: VLC and browsers play it, but Premiere and the Windows player don’t. Upload that file to your site.' : '')
       + (!r.audio && r.audioWanted ? ' The sound couldn’t be read or encoded in this browser. Try Chrome or Edge.' : '')
       + (first.kind === 'video' && (first.w !== r.w || first.h !== r.h) ? ` ${first.name} is ${first.w} × ${first.h}, so it was scaled to ${r.w} × ${r.h}.` : '');
+    if (outFile && matchMedia('(pointer: coarse)').matches && navigator.canShare) { // phones: the download can land in Files; Share puts it in Photos or another app
+      const f = new File([outFile], name, {type: 'video/mp4'});
+      if (navigator.canShare({files: [f]})) msg.append(' ', el('button', {type: 'button', className: 'small', textContent: 'Save to Photos / Share', onclick: () => navigator.share({files: [f]}).catch(() => {})}));
+    }
   } catch (err) {
     try { if (stream) await stream.abort(); } catch (e) {}
     msg.className = 'msg err'; msg.textContent = (err && err.message) || String(err);
@@ -1688,6 +1930,11 @@ window.__capTest.nle = () => ({CLIPS, MEDIA: MEDIA.map(m => ({id: m.id, name: m.
 window.__capTest.capSrc = capSrc; window.__capTest.s2t = s2t; window.__capTest.pps = () => PPS;
 window.__capTest.setClips = (list, anchor) => { const ids = MEDIA.map(m => m.id); CLIPS = list.map(c => ({in: 0, sp: 1, on: true, db: 0, mute: false, fit: 'fit', tf: null, g: null, ...c, m: ids[c.m], id: NEXT++})); if (anchor !== undefined) ANCHOR = ids[anchor]; CSEL.clear(); afterClips(); };
 $('renderZip').onclick = () => run('zip');
+window.__capTest.elemLuma = async (i, times) => { // test hook: what the player shows at each time
+  const vs = await elementSource(MEDIA[i]), rd = elementReader(vs), c = document.createElement('canvas'); c.width = 108; c.height = 192; const x = c.getContext('2d', {willReadFrequently: true}), out = [];
+  for (const t of times) { const el = await rd.at(t); x.drawImage(el, 0, 0, 108, 192); const d = x.getImageData(54, 170, 1, 1).data; out.push([t, +el.currentTime.toFixed(4), Math.round(0.2126 * d[0] + 0.7152 * d[1] + 0.0722 * d[2])]); }
+  rd.close(); return out;
+};
 
 
 /* ---------- timeline: ruler, captions, video tracks V3–V1, audio tracks A1–A2 ---------- */
@@ -2096,7 +2343,10 @@ const clipDragEnd = () => {
 };
 // box selection: drag on empty timeline space to select every clip and caption it touches (Shift adds)
 let MQ = null;
-function marqStart(e) { if (e.button) return; pause(); MQ = {x: e.clientX, y: e.clientY, add: e.shiftKey, base: new Set(CSEL), baseC: new Set(CAPSEL), moved: false}; tlI.setPointerCapture(e.pointerId); e.preventDefault(); }
+let TAP = null, MULTI = false;
+function marqStart(e) { if (e.button) return;
+  // a finger on empty space scrolls the timeline (and the page); a tap clears the selection
+  if (e.pointerType === 'touch' && !MULTI) { TAP = {x: e.clientX, y: e.clientY}; return; } pause(); MQ = {x: e.clientX, y: e.clientY, add: e.shiftKey, base: new Set(CSEL), baseC: new Set(CAPSEL), moved: false}; tlI.setPointerCapture(e.pointerId); e.preventDefault(); }
 function marqMove(e) {
   const dx = e.clientX - MQ.x, dy = e.clientY - MQ.y; if (!MQ.moved && Math.hypot(dx, dy) < 4) return; MQ.moved = true;
   const r = tlI.getBoundingClientRect(), x0 = Math.min(MQ.x, e.clientX), x1 = Math.max(MQ.x, e.clientX), y0 = Math.min(MQ.y, e.clientY), y1 = Math.max(MQ.y, e.clientY), box = $('marq');
@@ -2117,6 +2367,12 @@ function marqEnd() {
   renderTimeline(); renderInsp(); syncTr(); return true;
 }
 tlI.addEventListener('pointerup', clipDragEnd); tlI.addEventListener('pointercancel', clipDragEnd);
+tlI.addEventListener('pointerup', e => { const t = TAP; TAP = null; if (t && Math.hypot(e.clientX - t.x, e.clientY - t.y) < 10) { CSEL.clear(); CAPSEL.clear(); $('tlInfo').textContent = ''; renderTimeline(); renderInsp(); syncTr(); } });
+tlI.addEventListener('pointercancel', () => { TAP = null; });
+tlI.addEventListener('pointerdown', e => { if (MULTI && e.pointerType === 'touch') Object.defineProperty(e, 'shiftKey', {value: true}); }, true); // Multi-select on: every tap adds to the selection, as Shift does
+if (matchMedia('(pointer: coarse)').matches) { $('multiSel').hidden = false; document.querySelector('.touchEd').hidden = false; } // no keyboard: C, Delete and Ctrl+Z as buttons
+$('tCut').onclick = () => cutSelected(); $('tDel').onclick = () => delSel(false); $('tUndo').onclick = () => undo();
+$('multiSel').onclick = () => { MULTI = !MULTI; $('multiSel').setAttribute('aria-pressed', MULTI); tlI.classList.toggle('multi', MULTI); };
 // right-click menu
 const ctx = $('ctx');
 function hideCtx() { ctx.hidden = true; }
@@ -2198,10 +2454,10 @@ function effTf(c, sw, sh) { // the clip's transform; an untouched clip fits (or 
   const s = (c.fit === 'fill' ? Math.max(S.w / sw, S.h / sh) : Math.min(S.w / sw, S.h / sh)) * 100;
   return {px: S.w / 2, py: S.h / 2, ax: sw / 2, ay: sh / 2, sx: s, sy: s, link: true, rot: 0, op: 100, cl: 0, ct: 0, cr: 0, cb: 0};
 }
-function drawClip(ctx, c, sw, sh, k, paint) { // k: canvas pixels per output pixel; paint draws the source at 0,0 sized sw×sh
+function drawClip(ctx, c, sw, sh, k, paint, vt) { // k: canvas pixels per output pixel; paint draws the source at 0,0 sized sw×sh; vt: the preview's zoom
   const t = effTf(c, sw, sh); if (t.op <= 0) return;
   ctx.save(); ctx.globalAlpha = Math.min(1, t.op / 100);
-  ctx.setTransform(k, 0, 0, k, 0, 0); ctx.translate(t.px, t.py); ctx.rotate(t.rot * Math.PI / 180); ctx.scale(t.sx / 100, t.sy / 100); ctx.translate(-t.ax, -t.ay);
+  if (vt) ctx.setTransform(k * vt.z, 0, 0, k * vt.z, vt.ox, vt.oy); else ctx.setTransform(k, 0, 0, k, 0, 0); ctx.translate(t.px, t.py); ctx.rotate(t.rot * Math.PI / 180); ctx.scale(t.sx / 100, t.sy / 100); ctx.translate(-t.ax, -t.ay);
   if (t.cl || t.ct || t.cr || t.cb) { ctx.beginPath(); ctx.rect(sw * t.cl / 100, sh * t.ct / 100, sw * Math.max(0, 1 - (t.cl + t.cr) / 100), sh * Math.max(0, 1 - (t.ct + t.cb) / 100)); ctx.clip(); }
   paint(ctx); ctx.restore();
 }
@@ -2328,12 +2584,28 @@ function modelPlan() {
   if (k === 'turbo') { plan.fallback = {key: 'small-cpu', id: MODELS.small.id, device: 'wasm', dtype: MODELS.small.wasm}; plan.fallbackMsg = 'This computer couldn’t run the Best model, so it is using Accurate (Whisper Small) instead.'; }
   return plan;
 }
+const PHONE = matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 820; // phones and small tablets
+const LOWMEM = (navigator.deviceMemory || 8) <= 4 || PHONE;
+const SMALLER = {turbo: 'small', small: 'base', base: null};
+const modelOf = plan => Object.keys(MODELS).find(k => MODELS[k].id === plan.id) || 'small';
+function planFor(k, device) { // one model on the GPU or the CPU
+  const m = MODELS[k];
+  if (device === 'webgpu' && GPU && m.gpu && (GPU.f16 || m.gpu32)) return {key: k + (GPU.f16 ? '' : '32'), id: m.id, device: 'webgpu', dtype: GPU.f16 ? m.gpu : m.gpu32, mb: GPU.f16 ? m.gmb : m.gmb32, fallback: {key: k + '-cpu', id: m.id, device: 'wasm', dtype: m.wasm}};
+  return {key: k + '-cpu', id: m.id, device: 'wasm', dtype: m.wasm, mb: m.mb, fallback: null};
+}
+const MEMERR = /memory|alloc|OOM|Aborted|abort\(|RangeError|failed to start|stopped responding|Maximum call stack|instantiate|could not create a session|out of range/i;
 function fillModels() {
   const sel = $('model'), keys = HAS_REMOTE ? ['turbo', 'small', 'base'] : [], gpuOk = GPU && GPU.f16;
   if (!keys.length) { sel.innerHTML = '<option value="">Speech models unavailable</option>'; sel.disabled = true; $('trMsg').textContent = 'The speech models could not be reached. Check your internet connection and reload. You can still import an SRT under Cues.'; syncTr(); return; }
-  sel.innerHTML = keys.map(k => `<option value="${k}">${MODELS[k].label}${k === 'turbo' && !gpuOk ? ' (slow without a graphics card)' : ''}</option>`).join('');
+  sel.innerHTML = keys.map(k => `<option value="${k}">${MODELS[k].label}${k === 'turbo' && LOWMEM ? ' (may be too big for this device)' : k === 'turbo' && !gpuOk ? ' (slow without a graphics card)' : ''}</option>`).join('');
   let saved = null; try { saved = localStorage.getItem('cr2.vt-model2'); } catch (e) {}
-  sel.value = keys.includes(saved) ? saved : 'turbo'; sel.disabled = false; syncTr(); // the most accurate model unless you picked another
+  const dflt = (navigator.deviceMemory || 8) <= 2 ? 'base' : LOWMEM ? 'small' : 'turbo'; // phones start on Accurate: Best needs about 2 GB of memory
+  sel.value = keys.includes(saved) ? saved : dflt; sel.disabled = false; syncTr(); // the most accurate model this device can hold, unless you picked another
+  let died = null; try { died = sessionStorage.getItem('cr2.tr-running'); sessionStorage.removeItem('cr2.tr-running'); } catch (e) {}
+  if (died && SMALLER[died] && keys.includes(SMALLER[died])) { // the page was reloaded in the middle of a transcription: on phones, that is the browser running out of memory
+    sel.value = SMALLER[died]; try { localStorage.setItem('cr2.vt-model2', sel.value); } catch (e) {}
+    $('trMsg').className = 'msg err'; $('trMsg').dataset.keep = '1'; $('trMsg').textContent = `The last transcription didn’t finish: the page reloaded while ${MODELS[died].label.split(' —')[0]} was running, which on phones means the browser ran out of memory. Switched to ${MODELS[sel.value].label.split(' —')[0]}. Select the clip and press Transcribe again.`;
+  }
 }
 $('model').addEventListener('change', () => { try { localStorage.setItem('cr2.vt-model2', $('model').value); } catch (e) {} syncTr(); });
 function trTarget() { // the parts of each file that the selected clips use (any number of videos)
@@ -2355,35 +2627,53 @@ function syncTr() {
   b.disabled = !ok || TR_ON; b.classList.toggle('pri', ok && !TR_ON);
   b.title = tm ? '' : tg.why;
   $('trWhich').textContent = tm ? (tg.jobs.length > 1 ? `Transcribes the selected ${tg.parts} parts from ${tg.jobs.length} videos (${fmt(tg.total)} of speech in all)` : `Transcribes the selected ${tg.parts > 1 ? tg.parts + ' parts' : 'part'} of ${tm.name} (${fmt(tg.total)})`) : tg.why;
-  if (ok && !TR_ON && !$('trMsg').dataset.keep) { const p = modelPlan(); $('trMsg').textContent = `First use downloads about ${p.mb >= 1000 ? (p.mb / 1000).toFixed(1) + ' GB' : p.mb + ' MB'} (then cached) and runs on your ${p.device === 'webgpu' ? 'graphics card' : 'CPU'}.` + (p.key === 'turbo' ? ' Without a graphics card the Best model is slow: allow a few minutes per minute of video, or pick Accurate.' : ''); }
+  if (ok && !TR_ON && !$('trMsg').dataset.keep) { const p = modelPlan(); $('trMsg').textContent = `First use downloads about ${p.mb >= 1000 ? (p.mb / 1000).toFixed(1) + ' GB' : p.mb + ' MB'} (then cached) and runs on your ${p.device === 'webgpu' ? 'graphics card' : 'CPU'}.` + (p.key === 'turbo' ? ' Without a graphics card the Best model is slow: allow a few minutes per minute of video, or pick Accurate.' : '') + (REMOTE_OK ? '' : ' (Hugging Face didn’t answer when the page loaded. If the model isn’t downloaded yet, check the connection before transcribing.)'); }
 }
 const probe = u => fetch(u, {method: 'GET'}).then(r => r.ok).catch(() => false);
 $('model').innerHTML = '<option>Checking models…</option>'; $('model').disabled = true;
 Promise.all([
   probe('https://huggingface.co/onnx-community/whisper-base_timestamped/resolve/main/config.json'),
   navigator.gpu ? navigator.gpu.requestAdapter().catch(() => null) : Promise.resolve(null)
-]).then(([rem, ad]) => { HAS_REMOTE = rem; if (ad) GPU = {f16: ad.features.has('shader-f16')}; fillModels(); });
+]).then(([rem, ad]) => { HAS_REMOTE = true; REMOTE_OK = rem; if (ad) GPU = {f16: ad.features.has('shader-f16')}; fillModels(); });
+let REMOTE_OK = true; // false: Hugging Face didn't answer at page load (models already downloaded still work)
 
 function segsToSrt(segs) { // Whisper output → SRT text for the caption pipeline (one cue per word or phrase)
   return segs.filter(c => c.txt && c.e > c.s).sort((a, b) => a.s - b.s)
     .map((c, i) => `${i + 1}\n${srtTime(c.s)} --> ${srtTime(c.e)}\n${c.txt}\n`).join('\n');
 }
-function trStage(txt, pct) { $('trMsg').dataset.keep = '1'; $('trMsg').textContent = txt; $('trBar').style.width = Math.max(0, Math.min(100, pct)) + '%'; }
+let TR_NOTE = '';
+function trStage(txt, pct) { $('trMsg').dataset.keep = '1'; $('trMsg').textContent = (TR_NOTE ? TR_NOTE + ' ' : '') + txt; $('trBar').style.width = Math.max(0, Math.min(100, pct)) + '%'; }
 function trDone(msg, err) {
+  if (TR_NOTE && !err) msg = TR_NOTE + ' ' + msg; TR_NOTE = '';
   TR_ON = false; $('trCancel').hidden = true; $('trBar').style.width = err ? '0' : '100%';
   $('trMsg').className = 'msg' + (err ? ' err' : ''); $('trMsg').textContent = msg; $('trBtn').textContent = 'Transcribe again'; syncTr();
 }
 let TR_RES = null; // resolves the job running in the transcriber (done, error or cancel)
+function friendlyErr(msg) { // what went wrong, in words, with what to do
+  const s = String(msg || '');
+  if (/speech engine/i.test(s)) return s + ' Upload the vendor folder (or its files) to your site, or check that cdn.jsdelivr.net isn’t blocked.';
+  if (/Unsupported model type/i.test(s)) return 'Couldn’t load the speech model: one of its files didn’t download completely or couldn’t be opened. Check the internet connection and try again (finished files are kept). If it keeps failing on this computer, choose Fast.';
+  if (/fetch|network|load failed|connection|Could not locate|404|403|timed? ?out/i.test(s)) return 'Couldn’t download the speech model from Hugging Face. Check the internet connection (or ad blocker / school network blocking huggingface.co) and try again; anything already downloaded is kept. (' + s.slice(0, 120) + ')';
+  if (/memory|allocation|bad_alloc|OOM|Aborted|RangeError/i.test(s)) return 'This computer ran out of memory for that model. Close other tabs, or choose Accurate or Fast. (' + s.slice(0, 120) + ')';
+  return s;
+}
 function runJob(audio, plan, on) { // one file's audio through the speech worker
   return new Promise(res => {
     TR_RES = res;
+    let dog = 0, dev = plan.device;
+    const pat = () => { // a graphics card that gives nothing for 90 s is stuck: hand the job to the CPU
+      clearTimeout(dog); const lim = dev === 'webgpu' ? 90e3 : 20 * 60e3;
+      dog = setTimeout(() => { if (TR_RES !== res) return; worker.terminate(); worker = null; TR_RES = null; res(dev === 'webgpu' ? 'stuck' : 'error'); if (dev !== 'webgpu') on.error('the transcriber stopped responding. Reload the page and try again, or choose Fast.'); }, lim);
+    };
     const onMsg = e => {
       const m = e.data;
-      if (m.type === 'done') { TR_RES = null; res('done'); }
-      else if (m.type === 'error') { worker.terminate(); worker = null; TR_RES = null; on.error(m.msg); res('error'); }
+      if (m.device) dev = m.device;
+      if (m.type === 'ready' || m.type === 'part') pat();
+      if (m.type === 'done') { clearTimeout(dog); TR_RES = null; res('done'); }
+      else if (m.type === 'error') { clearTimeout(dog); worker.terminate(); worker = null; TR_RES = null; on.error(m.msg); res('error'); }
       else on.msg(m);
     };
-    const msg = {audio, language: $('lang').value, plan, base: new URL('./', document.baseURI).href, words: true};
+    const msg = {audio: audio.slice(), language: $('lang').value, plan, base: new URL('./', document.baseURI).href, words: true}; // a copy: the job may need to run again
     if (!worker) {
       try { worker = new Worker(URL.createObjectURL(new Blob([$('engine').textContent], {type: 'text/javascript'})), {type: 'module'}); }
       catch (err) { TR_RES = null; on.error('this browser can’t run the transcriber. Use Chrome or Edge.'); res('error'); return; }
@@ -2404,7 +2694,7 @@ async function transcribe() {
   if (dropped.length && EDITED && !confirm2()) return;
   const keep = sample ? [] : LINES.filter(l => !inSel(l)); // captions outside the selection stay
   pushHist(); $('undo').disabled = false;
-  TR_ON = true; syncTr(); pause(); $('trCancel').hidden = false; $('trMsg').className = 'msg';
+  TR_ON = true; TR_NOTE = ''; syncTr(); pause(); $('trCancel').hidden = false; $('trMsg').className = 'msg';
   const plan = modelPlan(), fresh = tg.jobs.map(() => []), n = tg.jobs.length;
   let words = true, failed = false;
   const apply = () => { // new captions (each tagged with its video) merged with the kept ones
@@ -2423,6 +2713,8 @@ async function transcribe() {
     } catch (e) { trDone(`Couldn’t read the audio in ${tm.name}. Try an MP4 with AAC audio.`, true); return; }
     const secs = audio.length / 16000, segs = [];
     trStage(who + 'Loading speech model…', 0);
+    let errMsg = null;
+    try { sessionStorage.setItem('cr2.tr-running', modelOf(plan)); } catch (e) {}
     const r = await runJob(audio, plan, {
       msg: m => {
         if (!TR_ON) return;
@@ -2438,8 +2730,21 @@ async function transcribe() {
           trStage(who + `Transcribing… ${fmt(m.at)} of ${fmt(secs)}`, m.done * 100);
         }
       },
-      error: msg => { failed = true; trDone('Transcription failed: ' + msg, true); }
+      error: msg => { errMsg = msg; }
     });
+    try { sessionStorage.removeItem('cr2.tr-running'); } catch (e) {}
+    if (r === 'error' && TR_ON && MEMERR.test(String(errMsg)) && SMALLER[modelOf(plan)]) { // ran out of memory: the next smaller model, in a fresh worker, on the same file
+      const from = modelOf(plan), to = SMALLER[from], dev = plan.device === 'webgpu' && !PHONE ? 'webgpu' : 'wasm';
+      for (const k of Object.keys(plan)) delete plan[k]; Object.assign(plan, planFor(to, dev));
+      $('model').value = to; try { localStorage.setItem('cr2.vt-model2', to); } catch (e) {}
+      TR_NOTE = `This device ran out of memory with ${MODELS[from].label.split(' —')[0]}, so ${MODELS[to].label.split(' —')[0]} was used instead.`; $('trMsg').textContent = TR_NOTE;
+      segs.length = 0; fresh[ji] = []; ji--; continue;
+    }
+    if (r === 'error') { failed = true; trDone('Transcription failed: ' + friendlyErr(errMsg), true); }
+    if (r === 'stuck' && plan.device === 'webgpu' && plan.fallback) { // graphics card too slow or stuck: this file again on the CPU, and the rest too
+      Object.assign(plan, plan.fallback, {fallback: null}); $('trMsg').textContent = 'Your graphics card got stuck on this model, so the CPU is taking over (slower).';
+      segs.length = 0; fresh[ji] = []; ji--; continue;
+    }
     if (r !== 'done') return; // cancelled or failed: what was transcribed so far stays
   }
   apply();
@@ -2457,6 +2762,9 @@ $('trBtn').onclick = transcribe;
 $('trCancel').onclick = () => { if (worker) { worker.terminate(); worker = null; } const r = TR_RES; TR_RES = null; if (r) r('cancel'); trDone(LINES.length ? `Stopped. Kept the captions transcribed so far.` : 'Transcription cancelled.'); };
 
 buildFields(); syncTools(); renderBin(); syncExport(); syncFollow(); fillQual();
+if (!('VideoEncoder' in window) || !('VideoDecoder' in window)) { // say it before anyone clicks Export
+  $('expMsg').className = 'msg'; $('expMsg').textContent = 'This browser has no video encoder of its own, so Export uses the built-in one. It works, but slower: allow a few minutes per minute of video, and keep this tab open.';
+}
 if (!restoreSession()) loadText(SAMPLE, 'captions');
 RESTORED = true; saveSession();
 const afterFont = () => {

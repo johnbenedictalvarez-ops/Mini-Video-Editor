@@ -7,7 +7,10 @@ WHAT IS IN THIS PACKAGE
   index.html, mov-encoder.js, HOW-TO-PUT-ONLINE.txt
   fonts/   Montserrat-Bold.ttf (the caption font) and its licence
   lib/     the video export libraries (mp4box.js, mp4-muxer)
-  vendor/  the speech-to-text engine (Transformers.js, about 22 MB in total)
+  vendor/  the speech-to-text engine (Transformers.js, about 22 MB in total),
+           aac.wasm.js, the AAC sound encoder for browsers that have none (Firefox, older Safari),
+           and h264-mp4-encoder.web.js (1.7 MB), the video encoder for browsers that have
+           none (Firefox for Android, Safari before 16.4)
 
   The site also works if all the files sit next to index.html with no folders.
 
@@ -34,19 +37,53 @@ TRANSCRIPTION (SPEECH TO TEXT)
   keeps it. After that it starts straight away, even with a slow connection.
 
   Models:
-    Best - Whisper Large v3 Turbo (the default, most accurate)
+    Best - Whisper Large v3 Turbo (the default on computers, most accurate)
       With a graphics card that supports it: about 1.6 GB, fast.
       Without one: about 760 MB, runs on the CPU, slow (a few minutes for each
       minute of video). If the computer can't run it, the site switches to
       Accurate on its own.
-    Accurate - Whisper Small, about 250 MB.
+    Accurate - Whisper Small, about 250 MB. The default on phones and tablets.
     Fast - Whisper Base, about 140 MB.
+  If a model runs out of memory (common with Best on phones), the site moves to
+  the next smaller one by itself and carries on with the same clip. If the phone's
+  browser reloads the page in the middle (that is how phones handle running out
+  of memory), the site says so when it comes back and picks the smaller model.
+
   All three time each word, so the word-by-word highlight follows the speech.
   Pick the spoken language before transcribing, then check names and unusual
   words in the Cues list.
 
-  Use Chrome or Edge on a computer. Everything runs in your browser; the video
-  never leaves your computer.
+  Everything runs in your browser; the video never leaves your computer.
+
+BROWSERS
+  Every current browser does everything: editing, captions, transcription and
+  the finished MP4 with sound.
+  Chrome / Edge (computer)   fastest exports (the browser's own encoders).
+  Firefox 130+ (computer)    sound uses the bundled AAC encoder.
+  Safari 16.4+ (Mac, iPhone) Safari before 26 uses the bundled AAC encoder.
+  Chrome on Android          as on a computer, with less memory (see below).
+  Firefox on Android,        no video encoder of their own, so the site uses the
+  Safari before 16.4         bundled one: the same MP4 (H.264 + AAC), but slower,
+                             a few minutes per minute of video. Keep the tab open.
+  Files the browser can't read frame by frame (WebM, some phone videos) are read
+  through the browser's own player instead, so they export too.
+
+PHONES AND TABLETS
+  Transcription starts on Accurate (Best needs about 2 GB of memory). Exports are
+  slower than on a computer; short reels are fine.
+  On the timeline, swipe empty space to scroll. Tap a clip or caption to select
+  it; turn on "Multi-select" to tap several. Cut, Delete and Undo are buttons
+  next to the zoom buttons (there is no keyboard), and a long press opens the
+  same menu as a right-click on Android. After an export, "Save to Photos / Share"
+  puts the video in Photos or another app.
+
+PREVIEW ZOOM
+  Under the preview: + and - zoom in and out, Fit shows the whole frame again,
+  1:1 shows one video pixel per screen pixel, Full screen fills the screen
+  (Esc to leave). On a computer, Ctrl + scroll (or a trackpad pinch) zooms at
+  the mouse, dragging moves around, and double-click switches between Fit and
+  1:1 at that spot. On a phone, pinch to zoom and drag with one finger. Zoom
+  only changes what you see; the export is always the whole frame.
 
 EXPORTING
   "Export video with captions (.mp4)" makes the finished video at the size and
@@ -55,4 +92,6 @@ EXPORTING
   Premiere; browsers can't read ProRes.
 
 Licences: Montserrat (SIL Open Font License, fonts/OFL.txt); mp4box.js and
-mp4-muxer (lib/); Transformers.js (Apache 2.0, vendor/LICENSE-transformers.txt).
+mp4-muxer (lib/); Transformers.js (Apache 2.0, vendor/LICENSE-transformers.txt);
+the AAC encoder (vendor/LICENSE-ffmpeg-aac.txt, vendor/LICENSE-encode-aac.txt);
+h264-mp4-encoder (MIT, vendor/LICENSE-h264-mp4-encoder.txt).
