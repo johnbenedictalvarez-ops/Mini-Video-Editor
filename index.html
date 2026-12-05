@@ -133,8 +133,8 @@ details summary{cursor:pointer;font-weight:600;min-height:32px}
 .ruler .tk.big{height:14px;border-left-color:#8b90a0}
 .ruler .tk span{position:absolute;left:4px;bottom:12px;font:500 11px ui-monospace,Menlo,Consolas,monospace;color:#c3c6d0;white-space:nowrap}
 .track{position:relative;height:44px;border-bottom:1px solid #24262c;touch-action:none}
-.capT{height:40px;background:#16171b;cursor:ew-resize}
-.capT .cb{position:absolute;top:5px;height:30px;background:#8a4a14;border:1px solid #c26a22;border-radius:4px;color:#fff;font:600 12px Inter,system-ui,sans-serif;padding:0 6px;display:flex;align-items:center;overflow:hidden;white-space:nowrap;cursor:grab;touch-action:none}
+.capT{height:40px;background:#16171b;cursor:default}
+.capT .cb{position:absolute;top:5px;height:28px;background:#8a4a14;border:1px solid #c26a22;border-radius:4px;color:#fff;font:600 12px Inter,system-ui,sans-serif;padding:0 6px;display:flex;align-items:center;overflow:hidden;white-space:nowrap;cursor:grab;touch-action:none}
 .capT .cb:hover{background:#9c5519}.capT .cb.sel{outline:2px solid var(--acc);outline-offset:-1px}.capT .cb.on{background:#b0601c}
 .capT .cb i{position:absolute;top:0;bottom:0;width:7px;cursor:ew-resize}.capT .cb i.l{left:0}.capT .cb i.r{right:0}
 .track.vt{height:40px;background:#131419}.track.at{height:48px;background:#101114}
@@ -641,7 +641,9 @@ function isKaraoke(cs) { // "spoken word in a colour tag" SRTs: the tag holds on
   if (tagged && tagged === cs.length && ours === tagged) return true; // this page's own edited-SRT format
   return tagged > 0 && fit > 0 && (fit >= tagged / 2 || tagged === cs.length); // otherwise colour tags are just styling: strip them and read the SRT normally
 }
+let BASE = null; // the captions as last transcribed (Reset edits returns here)
 function parse(text) {
+  BASE = null;
   const cs = cues(text); CUES = cs.length;
   LINES = isKaraoke(cs) ? karaoke(cs) : groupPlain(plainWords(cs));
   SEL = -1; HIST = []; EDITED = false;
@@ -652,6 +654,7 @@ function refresh() {
   LINES = LINES.filter(l => l.words.length);
   LINES.forEach(fixLine);
   LINES.sort((a, b) => a.start - b.start);
+  relayer();
   if (selObj && LINES.includes(selObj)) SEL = LINES.indexOf(selObj);
   $('screen').style.aspectRatio = `${S.w} / ${S.h}`;
   DUR = LINES.length ? Math.max(...LINES.map(l => l.end)) : 0;
@@ -678,7 +681,7 @@ function refresh() {
   saveSession();
   renderEditor();
   updateCueTimes();
-  const at = LINES[SEL] && !playing ? s2t(LINES[SEL].start) : null;
+  const at = LINES[SEL] && !playing ? s2t(LINES[SEL].start, LINES[SEL]) : null;
   lastKey = ''; seek(KEEP_T !== null ? KEEP_T : at !== null ? at + 0.001 : Math.min(T, span()));
 }
 function fixLine(l) { // line runs from its first lit word to its last word's end
@@ -690,7 +693,7 @@ function fixLine(l) { // line runs from its first lit word to its last word's en
 /* ---------- line editor ---------- */
 function select(i, stay) { // stay: picked on the timeline, so the playhead stays where it is
   pause(); SEL = i; renderEditor(); CAPSEL = new Set(LINES[i] ? [LINES[i]] : []); if (CSEL.size) { CSEL.clear(); renderInsp(); }
-  const at = !stay && LINES[i] ? s2t(LINES[i].start) : null; if (at !== null) seek(at + 0.001);
+  const at = !stay && LINES[i] ? s2t(LINES[i].start, LINES[i]) : null; if (at !== null) seek(at + 0.001);
   document.querySelectorAll('#lines button').forEach(b => b.classList.toggle('sel', +b.dataset.i === i));
   document.querySelectorAll('#capTrack .cb').forEach(b => b.classList.toggle('sel', +b.dataset.i === i));
   const row = document.querySelector(`#lines button[data-i="${i}"]`); if (row) row.scrollIntoView({block: 'nearest'});
@@ -803,9 +806,15 @@ const fmt = t => { const h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60, 
 /* ---------- drawing ---------- */
 const big = document.createElement('canvas'), mask = document.createElement('canvas');
 const font = sz => `${WEIGHT} ${sz}px "${FAMILY}"`;
-function state(t) { const s = capSrc(t); return s === null ? {li: -1, items: []} : stateSrc(s); }
-function stateSrc(t) {
-  let li = -1; for (let k = LINES.length - 1; k >= 0; k--) if (LINES[k].start <= t && t < LINES[k].end) { li = k; break; } // newest line wins when lines overlap
+function state(t) { // the caption showing at timeline time t; each line is looked up in its own file's time (newest line wins)
+  const at = new Map(); let best = -1, bs = 0, by = -1;
+  for (let k = LINES.length - 1; k >= 0; k--) { // the caption on the highest CC track wins; newest wins within a track
+    const l = LINES[k], o = ownerOf(l); if (!at.has(o)) at.set(o, srcAt(t, o));
+    const s = at.get(o), y = l.ly || 0; if (s !== null && l.start <= s && s < l.end && y > by) { best = k; bs = s; by = y; }
+  }
+  return best < 0 ? {li: -1, items: []} : stateSrc(bs, best);
+}
+function stateSrc(t, li) {
   if (li < 0) return {li, items: []};
   const g = Math.max(1, Math.round(S.fps * 4 / 60)); // growth over ~4 frames at 60 fps
   const items = LINES[li].words.map(w => {
@@ -877,21 +886,26 @@ const byId = id => CLIPS.find(c => c.id === id);
 const cEnd = c => c.st + c.d;
 const fq = t => Math.round(t * S.fps) / S.fps; // nearest frame
 const tlEnd = () => CLIPS.reduce((a, c) => Math.max(a, cEnd(c)), 0);
-const span = () => CLIPS.length ? Math.max(tlEnd(), ANCHOR === null ? DUR : 0) : DUR; // the timeline covers every clip (and the captions while they belong to no file)
+const span = () => CLIPS.length ? Math.max(tlEnd(), LINES.some(l => ownerOf(l) === null) ? DUR : 0) : DUR; // every clip, and captions that belong to no file
 const partners = c => c.g == null ? [c] : CLIPS.filter(x => x.g === c.g);
 const selClips = () => CLIPS.filter(c => CSEL.has(c.id));
 const maxSrc = c => { const m = med(c.m); return !m || m.kind === 'image' ? Infinity : m.dur; };
 const spans = (c, t) => t > c.st + EPS && t < cEnd(c) - EPS;
-// Captions belong to one file (the anchor). They follow that file's audio clips (or its video clips when its audio was removed),
-// so cutting, moving or deleting the speech takes its captions along. Caption times are kept in that file's own time.
-function anchorClips() {
-  if (ANCHOR === null || !med(ANCHOR)) return null;
-  const mine = CLIPS.filter(c => c.m === ANCHOR), a = mine.filter(c => !isV(c.tr));
+// Every caption belongs to a file: the one its words were transcribed from (l.f, kept as name|size so it survives a reload),
+// or, for imported captions, the file chosen under "Captions follow" (ANCHOR). Caption times are in that file's own time,
+// so cutting, moving or deleting a clip takes its captions along. Captions that belong to no file stay put on the timeline.
+const fileOwner = new Map(); // file key -> media id, rebuilt when media change
+const ownerOf = l => { if (l && l.f) { const m = MEDIA.find(x => x.key === l.f); return m ? m.id : null; } return ANCHOR !== null && med(ANCHOR) ? ANCHOR : null; };
+function ownClips(mid) {
+  const mine = CLIPS.filter(c => c.m === mid), a = mine.filter(c => !isV(c.tr));
   return (a.length ? a : mine.filter(c => isV(c.tr))).sort((x, y) => x.st - y.st || TRACKS.indexOf(x.tr) - TRACKS.indexOf(y.tr));
 }
-function capSrc(t) { const ac = anchorClips(); if (!ac) return t; for (const c of ac) if (t >= c.st - EPS && t < cEnd(c) - EPS) return c.in + (t - c.st) * c.sp; return null; }
-function s2t(s) { const ac = anchorClips(); if (!ac) return s; for (const c of ac) if (s >= c.in - EPS && s < c.in + c.d * c.sp - EPS) return c.st + (s - c.in) / c.sp; return null; }
-const capNow = () => { const s = capSrc(T); return s === null ? T : s; }; // caption time under the playhead
+function srcAt(t, mid) { if (mid === null) return t; for (const c of ownClips(mid)) if (t >= c.st - EPS && t < cEnd(c) - EPS) return c.in + (t - c.st) * c.sp; return null; }
+function tAt2(s, mid) { if (mid === null) return s; for (const c of ownClips(mid)) if (s >= c.in - EPS && s < c.in + c.d * c.sp - EPS) return c.st + (s - c.in) / c.sp; return null; }
+const anchorClips = () => { const o = ANCHOR !== null && med(ANCHOR) ? ANCHOR : null; return o === null ? null : ownClips(o); };
+function capSrc(t, l) { return srcAt(t, l === undefined ? (ANCHOR !== null && med(ANCHOR) ? ANCHOR : null) : ownerOf(l)); } // a line's time at timeline time t
+function s2t(s, l) { return tAt2(s, l === undefined ? (ANCHOR !== null && med(ANCHOR) ? ANCHOR : null) : ownerOf(l)); }    // timeline time of a line's time s
+const capNow = () => { const s = capSrc(T, LINES[SEL]); return s === null ? T : s; }; // caption time under the playhead
 
 /* ---------- preview: the edit, played straight from the media files ---------- */
 const pic = $('pic'), pool = $('pool'), ELS = new Map(); // one media element per clip that is playing or about to
@@ -1034,7 +1048,7 @@ function place(m, at) {
 async function addMedia(files, at) {
   const msg = $('vidName');
   for (const f of files) {
-    const m = {id: NEXT++, name: f.name, file: f, url: URL.createObjectURL(f), kind: KIND(f), dur: 0, w: 0, h: 0, hasAudio: false, peaks: null};
+    const m = {id: NEXT++, key: `${f.name}|${f.size}`, name: f.name, file: f, url: URL.createObjectURL(f), kind: KIND(f), dur: 0, w: 0, h: 0, hasAudio: false, peaks: null};
     msg.className = 'note'; msg.textContent = `Loading ${f.name}…`;
     try { await probeMedia(m); } catch (e) { URL.revokeObjectURL(m.url); msg.className = 'msg err'; msg.textContent = `${f.name}: ${e.message}`; continue; }
     if (m.kind === 'video' && !m.w) m.kind = 'audio';
@@ -1111,14 +1125,14 @@ const note = t => { $('msg').className = 'msg'; $('msg').textContent = t; };
 /* ---------- inputs ---------- */
 function saveSession() { // the SRT, its name and every line edit, kept in this browser
   if (!RESTORED) return;
-  try { if (SRC === 'captions' && !EDITED) localStorage.removeItem('cr2.capSession'); else localStorage.setItem('cr2.capSession', JSON.stringify({src: SRC, text: $('srtText').value, lines: LINES, edited: EDITED, cues: CUES, hist: HIST.slice(-30).map(x => { const o = JSON.parse(x); return Array.isArray(o) ? x : JSON.stringify(o.L); })})); } catch (e) {}
+  try { if (SRC === 'captions' && !EDITED) localStorage.removeItem('cr2.capSession'); else localStorage.setItem('cr2.capSession', JSON.stringify({src: SRC, text: $('srtText').value, lines: LINES, base: BASE, edited: EDITED, cues: CUES, hist: HIST.slice(-30).map(x => { const o = JSON.parse(x); return Array.isArray(o) ? x : JSON.stringify(o.L); })})); } catch (e) {}
 }
 let RESTORED = false;
 function restoreSession() {
   try {
     const ss = JSON.parse(localStorage.getItem('cr2.capSession') || 'null');
     if (!ss || !Array.isArray(ss.lines)) return false;
-    $('srtText').value = ss.text || ''; SRC = ss.src || 'captions'; CUES = ss.cues || 0; LINES = ss.lines; EDITED = !!ss.edited; HIST = Array.isArray(ss.hist) ? ss.hist : []; SEL = -1;
+    $('srtText').value = ss.text || ''; BASE = ss.base || null; SRC = ss.src || 'captions'; CUES = ss.cues || 0; LINES = ss.lines; EDITED = !!ss.edited; HIST = Array.isArray(ss.hist) ? ss.hist : []; SEL = -1;
     $('srcNote').textContent = `Restored ${SRC} from your last visit, with your edits. Clear captions to start over.`;
     refresh(); return true;
   } catch (e) { return false; }
@@ -1251,11 +1265,12 @@ window.__capTest.sizesAt = t => state(t).items.map(i => [i.w.text.toUpperCase(),
 $('undo').onclick = undo;
 const srtTime = t => { const ms = Math.round(t * 1000), h = Math.floor(ms / 3600000), m = Math.floor(ms / 60000) % 60, s = Math.floor(ms / 1000) % 60;
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')},${String(ms % 1000).padStart(3, '0')}`; };
-function editedSrt() { // one cue per spoken word; the whole line is written out, the spoken word sits in a <font> tag
+function editedSrt() { return karaokeSrt((s, l) => s2t(s, l)); } // in timeline time, for Premiere
+function karaokeSrt(map) { // one cue per spoken word; the whole line is written out, the spoken word sits in a <font> tag
   const out = []; let n = 0;
   for (const l of LINES) l.words.forEach((w, j) => {
     if (w.start < 0) return;
-    const a = s2t(w.start); if (a === null) return; const b = Math.max(a + 0.001, s2t(Math.max(w.start, w.lit - 1e-4)) ?? a + (w.lit - w.start));
+    const a = map(w.start, l); if (a === null) return; const b = Math.max(a + 0.001, map(Math.max(w.start, w.lit - 1e-4), l) ?? a + (w.lit - w.start));
     const body = l.words.map((v, k) => k === j ? `<font color=#FFE600FF${v.size ? ' size=' + v.size : ''}>${v.red ? '*' + v.text + '*' : v.text}</font>` : v.text).join(' ');
     out.push(`${++n}\n${srtTime(a)} --> ${srtTime(b)}\n${body}\n`);
   });
@@ -1264,7 +1279,7 @@ function editedSrt() { // one cue per spoken word; the whole line is written out
 $('copySrt').onclick = async () => { try { await navigator.clipboard.writeText(editedSrt()); note('Edited SRT copied. Paste it into Notepad or TextEdit and save it as a .srt file.'); } catch (e) { note('Copy was blocked here. Use Save edited SRT instead.'); } };
 $('saveSrt').onclick = () => { saveFile(new Blob([editedSrt()], {type: 'text/plain'}), `${SRC}-edited.srt`); note(`Downloaded ${SRC}-edited.srt.`); };
 window.__capTest.editedSrt = editedSrt;
-$('resetEdits').onclick = () => { parse($('srtText').value); note('Edits cleared. Lines are back to how the SRT groups them.'); };
+$('resetEdits').onclick = () => { if (BASE) { LINES = JSON.parse(BASE); SEL = -1; HIST = []; EDITED = false; refresh(); } else parse($('srtText').value); note('Edits cleared. Lines are back to how the SRT groups them.'); };
 
 let busy = false;
 async function run(kind) {
@@ -1383,36 +1398,50 @@ function frameReader(vs, t0) { // decodes forward from the keyframe before t0; a
     close() { if (cur) cur.close(); cur = null; q.splice(0).forEach(f => f.close()); try { if (dec.state !== 'closed') dec.close(); } catch (e) {} }
   };
 }
-async function decode48(m) { // the file's sound at 48 kHz
-  if (m.a48 !== undefined) return m.a48;
-  try { m.a48 = await new OfflineAudioContext(2, 1, 48000).decodeAudioData(await m.file.arrayBuffer()); } catch (e) { m.a48 = null; }
-  return m.a48;
+async function decodeAt(m, rate) { // the file's sound at the export's sample rate
+  const k = 'a' + rate; if (m[k] !== undefined) return m[k];
+  try { m[k] = await new OfflineAudioContext(2, 1, rate).decodeAudioData(await m.file.arrayBuffer()); } catch (e) { m[k] = null; }
+  return m[k];
 }
-async function mixAudio(aclips, end) { // every enabled audio clip, at its place and volume
-  const ctx = new OfflineAudioContext(2, Math.max(1, Math.ceil(end * 48000)), 48000); let n = 0;
+async function mixAudio(aclips, end, rate) { // every enabled audio clip, at its place and volume
+  const ctx = new OfflineAudioContext(2, Math.max(1, Math.ceil(end * rate)), rate); let n = 0;
   for (const c of aclips) {
-    const b = await decode48(med(c.m)); if (!b) continue;
+    const b = await decodeAt(med(c.m), rate); if (!b) continue;
     const s = ctx.createBufferSource(), g = ctx.createGain(); s.buffer = b; s.playbackRate.value = c.sp; g.gain.value = gainOf(c);
     s.connect(g).connect(ctx.destination); s.start(c.st, c.in, c.d * c.sp); n++;
   }
   return n ? ctx.startRendering() : null;
 }
-async function pickAudioEnc() {
+async function tryAudioEnc(cfg) { // asks, then really encodes a moment of silence: some encoders say yes and fail later
+  try {
+    if (!(await AudioEncoder.isConfigSupported(cfg)).supported) return false;
+    let ok = false, err = null;
+    const enc = new AudioEncoder({output: () => { ok = true; }, error: e => { err = e; }});
+    enc.configure(cfg);
+    const n = 4096, ad = new AudioData({format: 'f32-planar', sampleRate: cfg.sampleRate, numberOfFrames: n, numberOfChannels: 2, timestamp: 0, data: new Float32Array(n * 2)});
+    enc.encode(ad); ad.close(); await enc.flush(); if (enc.state !== 'closed') enc.close();
+    return ok && !err;
+  } catch (e) { return false; }
+}
+async function pickAudioEnc() { // AAC plays everywhere (Premiere, Windows, phones); Windows only encodes it at 96–192 kbps
   if (!('AudioEncoder' in window)) return null;
-  for (const [codec, mux] of [['mp4a.40.2', 'aac'], ['opus', 'opus']]) {
-    const cfg = {codec, sampleRate: 48000, numberOfChannels: 2, bitrate: 256000};
-    try { if ((await AudioEncoder.isConfigSupported(cfg)).supported) return {cfg, mux}; } catch (e) {}
+  const force = window.__audForce;
+  if (!force || force === 'aac') for (const sampleRate of [48000, 44100]) for (const bitrate of [192000, 160000, 128000, 96000]) {
+    const cfg = {codec: 'mp4a.40.2', sampleRate, numberOfChannels: 2, bitrate};
+    if (await tryAudioEnc(cfg)) return {cfg, mux: 'aac'};
   }
+  const cfg = {codec: 'opus', sampleRate: 48000, numberOfChannels: 2, bitrate: 192000};
+  if (await tryAudioEnc(cfg)) return {cfg, mux: 'opus'};
   return null;
 }
 async function encodeAudio(buf, plan, muxer) {
-  let err = null;
+  let err = null; const rate = plan.cfg.sampleRate;
   const enc = new AudioEncoder({output: (chunk, meta) => muxer.addAudioChunk(chunk, meta), error: e => { err = e; }}); enc.configure(plan.cfg);
-  const L = buf.getChannelData(0), R = buf.getChannelData(1), step = 4800;
+  const L = buf.getChannelData(0), R = buf.getChannelData(1), step = Math.round(rate / 10);
   for (let off = 0; off < buf.length; off += step) {
     if (err) throw err; if (CANCEL_EXP) { enc.close(); throw new Error('Export cancelled.'); }
     const n = Math.min(step, buf.length - off), data = new Float32Array(n * 2); data.set(L.subarray(off, off + n), 0); data.set(R.subarray(off, off + n), n);
-    const ad = new AudioData({format: 'f32-planar', sampleRate: 48000, numberOfFrames: n, numberOfChannels: 2, timestamp: Math.round(off / 48000 * 1e6), data});
+    const ad = new AudioData({format: 'f32-planar', sampleRate: rate, numberOfFrames: n, numberOfChannels: 2, timestamp: Math.round(off / rate * 1e6), data});
     enc.encode(ad); ad.close();
     while (enc.encodeQueueSize > 16) await tick0();
   }
@@ -1450,12 +1479,12 @@ async function exportEdit(quality, saveTo, onProgress) {
   let aplan = null, mix = null;
   if (aclips.length) {
     aplan = await pickAudioEnc();
-    if (aplan) { onProgress(0, 0, 'Mixing the sound…'); mix = await mixAudio(aclips, END); if (!mix) aplan = null; }
+    if (aplan) { onProgress(0, 0, 'Mixing the sound…'); mix = await mixAudio(aclips, END, aplan.cfg.sampleRate); if (!mix) aplan = null; }
   }
   const target = saveTo ? new Mp4Muxer.FileSystemWritableFileStreamTarget(saveTo) : new Mp4Muxer.ArrayBufferTarget();
   const muxer = new Mp4Muxer.Muxer({target, fastStart: saveTo ? false : 'in-memory', firstTimestampBehavior: 'cross-track-offset',
     video: {codec: enc.family, width: W, height: H, frameRate: fps},
-    audio: aplan ? {codec: aplan.mux, numberOfChannels: 2, sampleRate: 48000} : undefined});
+    audio: aplan ? {codec: aplan.mux, numberOfChannels: 2, sampleRate: aplan.cfg.sampleRate} : undefined});
   if (aplan) { onProgress(0, 0, 'Encoding the sound…'); await encodeAudio(mix, aplan, muxer); mix = null; }
   // picture: frame by frame, every layer drawn and the captions on top
   const cv = document.createElement('canvas'); cv.width = W; cv.height = H; const cx = cv.getContext('2d', {willReadFrequently: true});
@@ -1560,7 +1589,7 @@ async function exportEdit(quality, saveTo, onProgress) {
   }
   muxer.finalize();
   onProgress(1, 0);
-  return {frames: N, w: W, h: H, fps, bitrate, mode: enc.q !== null ? 'constant quality' : 'bitrate', codec: enc.cfg.codec, audio: aplan ? aplan.mux : null,
+  return {frames: N, w: W, h: H, fps, bitrate, mode: enc.q !== null ? 'constant quality' : 'bitrate', codec: enc.cfg.codec, audio: aplan ? aplan.mux : null, audioKbps: aplan ? aplan.cfg.bitrate / 1000 : 0, audioWanted: aclips.length > 0,
     yuvFrames, rgbFrames, buffer: saveTo ? null : target.buffer};
 }
 $('exportVid').onclick = async () => {
@@ -1587,7 +1616,9 @@ $('exportVid').onclick = async () => {
     });
     if (stream) await stream.close();
     if (tmpHandle) saveFile(await tmpHandle.getFile(), name); else if (!stream) saveFile(new Blob([r.buffer], {type: 'video/mp4'}), name);
-    msg.textContent = `Saved ${name}: ${r.w}×${r.h}, ${Math.round(r.fps * 100) / 100} fps, ${r.frames} frames, ${r.codec.split('.')[0].toUpperCase()} ${r.mode === 'bitrate' ? Math.round(r.bitrate / 1e6) + ' Mbps' : 'constant quality'}` + (r.audio ? `, sound ${r.audio.toUpperCase()}` : ', no sound') + '.'
+    msg.textContent = `Saved ${name}: ${r.w}×${r.h}, ${Math.round(r.fps * 100) / 100} fps, ${r.frames} frames, ${r.codec.split('.')[0].toUpperCase()} ${r.mode === 'bitrate' ? Math.round(r.bitrate / 1e6) + ' Mbps' : 'constant quality'}` + (r.audio === 'aac' ? `, sound AAC ${r.audioKbps} kbps` : r.audio === 'opus' ? ', sound Opus' : ', no sound') + '.'
+      + (r.audio === 'opus' ? ' This browser can’t make AAC sound, so the sound is Opus: VLC and browsers play it, but Premiere and the Windows player don’t. Try Chrome or Edge on Windows or a Mac.' : '')
+      + (!r.audio && r.audioWanted ? ' The sound couldn’t be read or encoded in this browser. Try Chrome or Edge.' : '')
       + (first.kind === 'video' && (first.w !== r.w || first.h !== r.h) ? ` ${first.name} is ${first.w}×${first.h}, so it was scaled to the output size. Set Output size and frame rate to match it for a faster, smaller export.` : '');
   } catch (err) {
     try { if (stream) await stream.abort(); } catch (e) {}
@@ -1612,21 +1643,40 @@ const pad2 = n => String(n).padStart(2, '0');
 const tcode = t => { const f = Math.floor((t % 1) * S.fps + 1e-6), s = Math.floor(t); return `${pad2(Math.floor(s / 3600))}:${pad2(Math.floor(s / 60) % 60)}:${pad2(s % 60)}:${pad2(f)}`; };
 function fitPPS() { return Math.max(0.5, (tlS.clientWidth - 2 - G - 20) / tlSpan()); }
 const X = t => G + t * PPS;
-function capBlocks() { // caption lines as they land on the timeline (a line can appear in several pieces after cuts)
-  const ac = anchorClips(), out = [];
-  LINES.forEach((l, i) => {
-    if (!ac) { out.push({i, a: l.start, b: l.end, sp: 1}); return; }
-    for (const c of ac) {
-      const a = Math.max(l.start, c.in), b = Math.min(l.end, c.in + c.d * c.sp);
-      if (b > a + EPS) out.push({i, a: c.st + (a - c.in) / c.sp, b: c.st + (b - c.in) / c.sp, sp: c.sp});
-    }
-  });
+function blocksOf(l, i) { // where a caption line lands on the timeline (a line can appear in several pieces after cuts)
+  const o = ownerOf(l), ac = o === null ? null : ownClips(o), out = [];
+  if (!ac) { out.push({i, a: l.start, b: l.end, sp: 1}); return out; }
+  for (const c of ac) {
+    const a = Math.max(l.start, c.in), b = Math.min(l.end, c.in + c.d * c.sp);
+    if (b > a + EPS) out.push({i, a: c.st + (a - c.in) / c.sp, b: c.st + (b - c.in) / c.sp, sp: c.sp});
+  }
   return out;
 }
+const capBlocks = () => LINES.flatMap((l, i) => blocksOf(l, i));
+// caption tracks CC1–CC3: captions on one track never overlap; where tracks overlap in time the higher one shows
+const CC_N = 3, CC_H = 34;
+const lyOf = l => l.ly || 0;
+const hits = (A, B) => A.some(a => B.some(b => a.a < b.b - 1e-3 && b.a < a.b - 1e-3));
+function freeLy(l, want, bl, skip) { // nearest caption track (the wanted one first, then higher) where l overlaps nothing
+  const mine = bl.get(l), order = [...Array(CC_N).keys()].sort((a, b) => Math.abs(a - want) - Math.abs(b - want) || b - a);
+  for (const k of order) if (!LINES.some(x => x !== l && !(skip && skip.has(x)) && lyOf(x) === k && hits(mine, bl.get(x)))) return k;
+  return null;
+}
+function relayer() { // after any edit: a caption that now overlaps another on its track moves to a free track
+  const bl = new Map(LINES.map((l, i) => [l, blocksOf(l, i)])), done = new Set();
+  const order = LINES.slice().sort((x, y) => (bl.get(x)[0]?.a ?? 1e9) - (bl.get(y)[0]?.a ?? 1e9));
+  for (const l of order) {
+    if (bl.get(l).length && LINES.some(x => done.has(x) && lyOf(x) === lyOf(l) && hits(bl.get(l), bl.get(x)))) {
+      const k = freeLy(l, lyOf(l), bl, new Set(LINES.filter(x => !done.has(x)))); if (k !== null) l.ly = k;
+    }
+    done.add(l);
+  }
+}
+let ccRows = 1;
 function clipEl(c) {
   const m = med(c.m), v = isV(c.tr), d = document.createElement('div'), w = Math.max(2, c.d * PPS);
   const linked = c.g != null && CLIPS.some(x => x !== c && x.g === c.g);
-  d.className = `clip ${v ? 'v' : 'a'}${m.kind === 'image' ? ' img' : ''}${CSEL.has(c.id) ? ' sel' : ''}${c.on ? '' : ' off'}${linked ? ' lnk' : ''}${c.m === ANCHOR && !v ? ' anch' : ''}`;
+  d.className = `clip ${v ? 'v' : 'a'}${m.kind === 'image' ? ' img' : ''}${CSEL.has(c.id) ? ' sel' : ''}${c.on ? '' : ' off'}${linked ? ' lnk' : ''}${!v && OWNERS.has(c.m) ? ' anch' : ''}`;
   d.dataset.id = c.id; d.style.left = X(c.st) + 'px'; d.style.width = w + 'px';
   d.title = `${m.name}\n${tcode(c.st)} – ${tcode(cEnd(c))}` + (c.on ? '' : '\nDisabled') + (linked ? '\nLinked' : '');
   if (!v && m.peaks) {
@@ -1645,7 +1695,9 @@ function clipEl(c) {
   const li = document.createElement('i'), ri = document.createElement('i'); li.className = 'l'; ri.className = 'r';
   d.append(nm, li, ri); return d;
 }
+let OWNERS = new Set(); // files that have captions
 function renderTimeline() {
+  OWNERS = new Set(LINES.map(ownerOf));
   if (!tlS.clientWidth) return;
   if ((FIT || !PPS) && !CD && !DRAG) PPS = fitPPS(); // the scale holds still while something is being dragged
   const sp = tlSpan(), W = Math.max(tlS.clientWidth - 2, Math.ceil(G + sp * PPS + 60));
@@ -1661,10 +1713,13 @@ function renderTimeline() {
   for (const l of [...CAPSEL]) if (!LINES.includes(l)) CAPSEL.delete(l);
   const cap = $('capTrack'); cap.querySelectorAll('.cb,.empty').forEach(n => n.remove());
   if (!LINES.length) cap.insertAdjacentHTML('beforeend', '<span class="empty">Captions appear here after you transcribe or import an SRT.</span>');
+  if (!DRAG) ccRows = Math.min(CC_N, Math.max(1, ...LINES.map(l => lyOf(l) + 1)) + 1); // one empty track above the highest used one to drag into; steady while dragging
+  cap.style.height = (ccRows * CC_H + 6) + 'px'; cap.dataset.rows = ccRows;
   for (const bk of capBlocks()) {
     const l = LINES[bk.i], b = document.createElement('div'); b.className = 'cb' + (CAPSEL.has(l) ? ' sel' : ''); b.dataset.i = bk.i; b.dataset.sp = bk.sp;
-    b.style.left = X(bk.a) + 'px'; b.style.width = Math.max(3, (bk.b - bk.a) * PPS) + 'px';
-    b.title = `${fmt(bk.a)} – ${fmt(bk.b)}  ${l.words.map(w => disp(w.text)).join(' ')}`;
+    b.style.left = X(bk.a) + 'px'; b.style.width = Math.max(3, (bk.b - bk.a) * PPS) + 'px'; b.style.top = (3 + (ccRows - 1 - Math.min(ccRows - 1, lyOf(l))) * CC_H) + 'px';
+    if (ccRows > 1) b.title = `CC${lyOf(l) + 1} · `;
+    b.title = (b.title || '') + `${fmt(bk.a)} – ${fmt(bk.b)}  ${l.words.map(w => disp(w.text)).join(' ')}`;
     const tx = document.createElement('span'); tx.textContent = l.words.map(w => disp(w.text)).join(' ');
     const li = document.createElement('i'), ri = document.createElement('i'); li.className = 'l'; ri.className = 'r';
     b.append(li, tx, ri); cap.append(b);
@@ -1695,13 +1750,13 @@ cap.addEventListener('pointerdown', e => {
   const b = e.target.closest('.cb');
   if (!b) { marqStart(e); return; }
   const i = +b.dataset.i, l = LINES[i]; if (!l) return;
-  DRAG = {i, l, b, x: e.clientX, shift: e.shiftKey, sp: +b.dataset.sp || 1, mode: e.target.classList.contains('l') ? 'l' : e.target.classList.contains('r') ? 'r' : 'move',
+  DRAG = {i, l, b, x: e.clientX, y: e.clientY, ly0: lyOf(l), shift: e.shiftKey, sp: +b.dataset.sp || 1, mode: e.target.classList.contains('l') ? 'l' : e.target.classList.contains('r') ? 'r' : 'move',
     orig: l.words.map(w => [w.start, w.lit]), os: l.start, oe: l.end, moved: false};
   cap.setPointerCapture(e.pointerId); e.preventDefault(); e.stopPropagation();
 });
 cap.addEventListener('pointermove', e => {
   if (!DRAG) return;
-  const dx = e.clientX - DRAG.x; if (!DRAG.moved && Math.abs(dx) < 3) return;
+  const dx = e.clientX - DRAG.x, dy = e.clientY - DRAG.y; if (!DRAG.moved && Math.abs(dx) < 3 && Math.abs(dy) < 8) return;
   if (!DRAG.moved) { DRAG.moved = true; pause(); pushHist(); }
   const f = 1 / S.fps, {l, os, oe} = DRAG; let dt = dx / PPS * DRAG.sp;
   const map = (ns, ne) => l.words.forEach((w, k) => { const [s0, e0] = DRAG.orig[k]; if (s0 < 0) return;
@@ -1710,14 +1765,22 @@ cap.addEventListener('pointermove', e => {
   else if (DRAG.mode === 'l') map(Math.min(oe - f * l.words.length, Math.max(0, os + dt)), oe);
   else map(os, Math.max(os + f * l.words.length, oe + dt));
   fixLine(l);
+  // which caption track: the one under the pointer when moving, then the nearest free one if that is taken
+  let want = DRAG.ly0;
+  if (DRAG.mode === 'move') want = Math.max(0, Math.min(CC_N - 1, DRAG.ly0 + Math.round(-dy / CC_H)));
+  const bl = new Map(LINES.map((x, k) => [x, blocksOf(x, k)])), k = freeLy(l, want, bl);
+  l.ly = k === null ? want : k; DRAG.blocked = k === null;
   renderTimeline();
   $('trMsg').textContent = `${fmt(l.start)} – ${fmt(l.end)}`;
-  const at = s2t(DRAG.mode === 'r' ? l.end - 0.001 : l.start + 0.001);
+  $('tlInfo').textContent = DRAG.blocked ? 'No free caption track there. Let go to cancel.' : (k !== want ? `CC${k + 1} (CC${want + 1} is taken there)` : ccRows > 1 ? `CC${k + 1}` : '');
+  const at = s2t(DRAG.mode === 'r' ? l.end - 0.001 : l.start + 0.001, l);
   lastKey = ''; if (at !== null) seek(at); else paint();
 });
 const capDragEnd = () => {
   if (!DRAG) return;
-  const {i, l, moved, shift} = DRAG; DRAG = null;
+  const {i, l, moved, shift, blocked} = DRAG; DRAG = null; $('tlInfo').textContent = '';
+  if (moved && blocked) { // nowhere free to put it: undo the move
+    const h = JSON.parse(HIST.pop()); LINES = Array.isArray(h) ? h : h.L; refresh(); flash('Move cancelled: every caption track is taken there.'); return; }
   if (moved) { EDITED = true; SEL = LINES.indexOf(l); KEEP_T = T; try { refresh(); } finally { KEEP_T = null; } $('trMsg').textContent = ''; }
   else if (shift) { CAPSEL.has(l) ? CAPSEL.delete(l) : CAPSEL.add(l); renderTimeline(); }
   else { CSEL.clear(); renderInsp(); select(i, true); showTab('cues'); }
@@ -1730,14 +1793,14 @@ function clipEdit(fn) { pause(); pushHist(); fn(); afterClips(); }
 function afterClips() {
   CLIPS = CLIPS.filter(c => c.d > 1e-4 && med(c.m));
   for (const id of [...CSEL]) if (!byId(id)) CSEL.delete(id);
-  updateCueTimes(); renderTimeline(); renderInsp(); syncExport(); syncTr(); syncFollow();
+  relayer(); updateCueTimes(); renderTimeline(); renderInsp(); syncExport(); syncTr(); syncFollow();
   if (T > span()) T = span();
   $('undo').disabled = !HIST.length;
   lastKey = ''; if (!playing) syncEls(false); paint(true);
 }
 function updateCueTimes() {
   document.querySelectorAll('#lines button').forEach(b => {
-    const l = LINES[+b.dataset.i]; if (!l) return; const t = s2t(l.start);
+    const l = LINES[+b.dataset.i]; if (!l) return; const t = s2t(l.start, l);
     b.querySelector('.ct').textContent = t === null ? 'cut out' : fmt(t); b.classList.toggle('gone', t === null);
   });
 }
@@ -1793,13 +1856,13 @@ let infoT = 0;
 function flash(t) { $('tlInfo').textContent = t; clearTimeout(infoT); infoT = setTimeout(() => { if (!CD) $('tlInfo').textContent = ''; }, 3500); }
 function cutSelected() { // C / Ctrl+K: cut only the selected clips and captions, at the playhead
   if (!CSEL.size && !CAPSEL.size) { flash('Select what to cut first: click it, Shift-click to add, or drag a box around it.'); return; }
-  const t = fq(T), cl = selClips().filter(c => spans(c, t)), s = capSrc(t);
-  const ls = s === null ? [] : [...CAPSEL].filter(l => LINES.includes(l) && l.words.some(w => w.start >= 0 && w.start < s - EPS) && l.words.some(w => w.start >= s - EPS));
+  const t = fq(T), cl = selClips().filter(c => spans(c, t)), sOf = new Map();
+  const ls = [...CAPSEL].filter(l => { if (!LINES.includes(l)) return false; const s = capSrc(t, l); sOf.set(l, s); return s !== null && l.words.some(w => w.start >= 0 && w.start < s - EPS) && l.words.some(w => w.start >= s - EPS); });
   if (!cl.length && !ls.length) { flash('The playhead isn’t over anything selected.'); return; }
   pause(); pushHist();
   cutAt(t, cl);
   for (const l of ls) { // the words spoken before the playhead stay; the rest become a new caption
-    const k = l.words.findIndex(w => w.start >= s - EPS), right = {words: l.words.splice(k)};
+    const s = sOf.get(l), k = l.words.findIndex(w => w.start >= s - EPS), right = {words: l.words.splice(k), ly: lyOf(l)}; if (l.f) right.f = l.f;
     LINES.splice(LINES.indexOf(l) + 1, 0, right); CAPSEL.add(right);
   }
   if (ls.length) { EDITED = true; keepTime(refresh); }
@@ -1821,14 +1884,16 @@ function toggleLink() {
   if (l.some(c => c.g != null && CLIPS.some(x => x !== c && x.g === c.g))) clipEdit(() => l.forEach(c => { c.g = null; }));
   else if (l.length > 1) { const g = NEXT++; clipEdit(() => l.forEach(c => { c.g = g; })); }
 }
-const setAnchor = id => clipEdit(() => { ANCHOR = id; });
+const setAnchor = id => clipEdit(() => { ANCHOR = id; LINES.forEach(l => { delete l.f; }); }); // all captions follow this file (or the timeline)
 function syncFollow() { // the captions follow one file's clips, or stay put on the timeline
   const sel = $('capFollow'), opts = MEDIA.filter(m => m.hasAudio || m.kind === 'video');
-  sel.innerHTML = opts.map(m => `<option value="${m.id}"></option>`).join('') + '<option value="">the timeline (fixed)</option>';
-  opts.forEach((m, k) => { sel.options[k].textContent = m.name; });
-  sel.value = ANCHOR === null ? '' : String(ANCHOR); sel.disabled = !MEDIA.length;
+  const own = new Set(LINES.map(ownerOf)), mixed = LINES.some(l => l.f) && own.size > 1;
+  sel.innerHTML = (mixed ? '<option value="own">each caption’s own video</option>' : '') + opts.map(m => `<option value="${m.id}"></option>`).join('') + '<option value="">the timeline (fixed)</option>';
+  opts.forEach((m, k) => { sel.options[k + (mixed ? 1 : 0)].textContent = m.name; });
+  const one = [...own][0];
+  sel.value = mixed ? 'own' : own.size === 1 && one !== null && one !== undefined ? String(one) : own.size === 1 && one === null ? '' : ANCHOR === null ? '' : String(ANCHOR); sel.disabled = !MEDIA.length;
 }
-$('capFollow').onchange = e => setAnchor(e.target.value === '' ? null : +e.target.value);
+$('capFollow').onchange = e => { if (e.target.value !== 'own') setAnchor(e.target.value === '' ? null : +e.target.value); };
 function setTool(t) { TOOL = t; syncTools(); }
 function syncTools() {
   document.querySelectorAll('.tool').forEach(b => b.setAttribute('aria-pressed', b.dataset.tool === TOOL));
@@ -2015,7 +2080,7 @@ $('capTrack').addEventListener('contextmenu', e => { // right-click a caption
   const b = e.target.closest('.cb'); if (!b) return; e.preventDefault(); pause();
   const l = LINES[+b.dataset.i]; if (!l) return;
   if (!CAPSEL.has(l)) { CSEL.clear(); CAPSEL = new Set([l]); renderTimeline(); renderInsp(); }
-  const s = capSrc(fq(T)), can = s !== null && [...CAPSEL].some(x => x.words.some(w => w.start >= 0 && w.start < s - EPS) && x.words.some(w => w.start >= s - EPS));
+  const can = [...CAPSEL].some(x => { const s = capSrc(fq(T), x); return s !== null && x.words.some(w => w.start >= 0 && w.start < s - EPS) && x.words.some(w => w.start >= s - EPS); });
   showCtx(e.clientX, e.clientY, [
     ['Cut at playhead (C)', cutSelected, !can],
     [CAPSEL.size > 1 ? `Delete ${CAPSEL.size} captions (Delete)` : 'Delete caption (Delete)', () => delSel(false)],
@@ -2033,7 +2098,7 @@ tlI.addEventListener('contextmenu', e => {
       ['Ripple delete (Shift+Delete)', () => delSel(true)],
       [l.every(x => x.on) ? 'Disable (Shift+E)' : 'Enable (Shift+E)', toggleEnable],
       [linked ? 'Unlink (Ctrl+L)' : 'Link (Ctrl+L)', toggleLink, !linked && l.length < 2],
-      ['Captions follow this file', () => setAnchor(m.id), !m.hasAudio || ANCHOR === m.id]]);
+      ['All captions follow this file', () => setAnchor(m.id), !m.hasAudio || (ANCHOR === m.id && !LINES.some(x => x.f))]]);
   } else {
     const gap = gapAt(row.dataset.tr, tAt(e));
     showCtx(e.clientX, e.clientY, [['Ripple delete this gap', () => clipEdit(() => closeGap(gap)), !gap]]);
@@ -2181,9 +2246,9 @@ function renderInsp() {
     box.append(section('aud', 'Audio', [prow('Volume', dbIn), rng, el('label', {className: 'check pmute'}, [mute, el('span', {textContent: 'Mute'})])],
       () => { beginEdit(); aud.forEach(x => { x.db = 0; x.mute = false; delete x.vol; }); endEdit(); if (playing) syncEls(true); renderTimeline(); renderInsp(); }));
   }
-  if (m.hasAudio) box.append(ANCHOR === m.id
-    ? el('p', {className: 'note', textContent: 'Captions follow this file’s audio.'})
-    : el('button', {type: 'button', className: 'small', textContent: 'Make captions follow this file', onclick: () => setAnchor(m.id)}));
+  if (m.hasAudio) { const has = LINES.some(x => ownerOf(x) === m.id); box.append(has
+    ? el('p', {className: 'note', textContent: 'This file has captions; they follow its clips.'})
+    : el('button', {type: 'button', className: 'small', textContent: 'Make all captions follow this file', onclick: () => setAnchor(m.id)})); }
   box.append(el('p', {className: 'note', textContent: 'Speed changes (Adjust speed) come with the next update.'}));
 }
 // Cues | Properties tabs
@@ -2220,16 +2285,25 @@ function fillModels() {
   sel.value = keys.includes(saved) ? saved : 'turbo'; sel.disabled = false; syncTr(); // the most accurate model unless you picked another
 }
 $('model').addEventListener('change', () => { try { localStorage.setItem('cr2.vt-model2', $('model').value); } catch (e) {} syncTr(); });
-function trMedia() { // the selected clip's file, else the file the captions follow, else the first video with sound
-  const s = selClips().map(c => med(c.m)).find(m => m && m.hasAudio); if (s) return s;
-  const a = ANCHOR !== null && med(ANCHOR); if (a && a.hasAudio) return a;
-  return MEDIA.find(m => m.kind === 'video' && m.hasAudio) || MEDIA.find(m => m.hasAudio) || null;
+function trTarget() { // the parts of each file that the selected clips use (any number of videos)
+  const sel = selClips().filter(c => { const m = med(c.m); return m && m.hasAudio; });
+  if (!sel.length) return {why: MEDIA.some(m => m.hasAudio) ? 'Select the clip or clips to transcribe on the timeline.' : 'Add a video first.'};
+  const jobs = [];
+  for (const id of [...new Set(sel.map(c => c.m))]) {
+    const m = med(id), rs = [];
+    const iv = sel.filter(c => c.m === id).map(c => [Math.max(0, c.in), Math.min(m.dur, c.in + c.d * c.sp)]).filter(r => r[1] > r[0]).sort((a, b) => a[0] - b[0]);
+    for (const r of iv) { const l = rs[rs.length - 1]; if (l && r[0] <= l[1] + 0.05) l[1] = Math.max(l[1], r[1]); else rs.push([...r]); }
+    if (rs.length) jobs.push({m, rs, total: rs.reduce((a, r) => a + r[1] - r[0], 0)});
+  }
+  jobs.sort((a, b) => Math.min(...sel.filter(c => c.m === a.m.id).map(c => c.st)) - Math.min(...sel.filter(c => c.m === b.m.id).map(c => c.st))); // in timeline order
+  return {jobs, m: jobs.length ? jobs[0].m : null, tl: sel.map(c => [c.st, cEnd(c)]), parts: jobs.reduce((a, j) => a + j.rs.length, 0), total: jobs.reduce((a, j) => a + j.total, 0)};
 }
+const trMedia = () => trTarget().m || null;
 function syncTr() {
-  const b = $('trBtn'), tm = trMedia(), ok = !!tm && !!MODELS[$('model').value];
+  const b = $('trBtn'), tg = trTarget(), tm = tg.m, ok = !!tm && !!MODELS[$('model').value];
   b.disabled = !ok || TR_ON; b.classList.toggle('pri', ok && !TR_ON);
-  b.title = tm ? '' : 'Add a video first';
-  $('trWhich').textContent = tm ? `Transcribes ${tm.name}` : '';
+  b.title = tm ? '' : tg.why;
+  $('trWhich').textContent = tm ? (tg.jobs.length > 1 ? `Transcribes the selected ${tg.parts} parts from ${tg.jobs.length} videos (${fmt(tg.total)} of speech in all)` : `Transcribes the selected ${tg.parts > 1 ? tg.parts + ' parts' : 'part'} of ${tm.name} (${fmt(tg.total)})`) : tg.why;
   if (ok && !TR_ON && !$('trMsg').dataset.keep) { const p = modelPlan(); $('trMsg').textContent = `First use downloads about ${p.mb >= 1000 ? (p.mb / 1000).toFixed(1) + ' GB' : p.mb + ' MB'} (then cached) and runs on your ${p.device === 'webgpu' ? 'graphics card' : 'CPU'}.` + (p.key === 'turbo' ? ' Without a graphics card the Best model is slow: allow a few minutes per minute of video, or pick Accurate.' : ''); }
 }
 const probe = u => fetch(u, {method: 'GET'}).then(r => r.ok).catch(() => false);
@@ -2248,52 +2322,88 @@ function trDone(msg, err) {
   TR_ON = false; $('trCancel').hidden = true; $('trBar').style.width = err ? '0' : '100%';
   $('trMsg').className = 'msg' + (err ? ' err' : ''); $('trMsg').textContent = msg; $('trBtn').textContent = 'Transcribe again'; syncTr();
 }
+let TR_RES = null; // resolves the job running in the transcriber (done, error or cancel)
+function runJob(audio, plan, on) { // one file's audio through the speech worker
+  return new Promise(res => {
+    TR_RES = res;
+    const onMsg = e => {
+      const m = e.data;
+      if (m.type === 'done') { TR_RES = null; res('done'); }
+      else if (m.type === 'error') { worker.terminate(); worker = null; TR_RES = null; on.error(m.msg); res('error'); }
+      else on.msg(m);
+    };
+    const msg = {audio, language: $('lang').value, plan, base: new URL('./', document.baseURI).href, words: true};
+    if (!worker) {
+      try { worker = new Worker(URL.createObjectURL(new Blob([$('engine').textContent], {type: 'text/javascript'})), {type: 'module'}); }
+      catch (err) { TR_RES = null; on.error('this browser can’t run the transcriber. Use Chrome or Edge.'); res('error'); return; }
+    }
+    worker.onmessage = onMsg;
+    worker.onerror = ev => { worker.terminate(); worker = null; TR_RES = null; on.error('the transcriber failed to start' + (ev.message ? ': ' + ev.message : '')); res('error'); };
+    worker.postMessage(msg, [msg.audio.buffer]);
+  });
+}
 async function transcribe() {
-  const tm = trMedia(); if (!tm || TR_ON || !MODELS[$('model').value]) return;
-  if (EDITED && !confirm2()) return;
-  TR_ON = true; syncTr(); pause(); $('trCancel').hidden = false; $('trMsg').className = 'msg';
-  const file = tm.file, name = file.name.replace(/\.[^.]+$/, '');
-  trStage('Reading audio…', 2);
-  let audio;
-  try { audio = (await decodeAudio(tm)).slice(); if (!tm.peaks) { tm.peaks = makePeaks(tm.a16); renderTimeline(); } }
-  catch (e) { trDone('Couldn’t read the audio in this video. Try an MP4 with AAC audio.', true); return; }
-  const secs = audio.length / 16000, plan = modelPlan(), segs = [];
-  let words = true, got = false;
-  trStage('Loading speech model…', 0);
-  const onMsg = e => {
-    const m = e.data; got = true;
-    if (m.type === 'load' && m.total) trStage(`Loading speech model… ${(m.loaded / 1048576).toFixed(0)} of ${(m.total / 1048576).toFixed(0)} MB`, m.loaded / m.total * 100);
-    else if (m.type === 'note') { $('trMsg').textContent = m.msg; }
-    else if (m.type === 'mode') words = m.words;
-    else if (m.type === 'ready') trStage(`Transcribing… 0:00 of ${fmt(secs)}`, 0);
-    else if (m.type === 'part') {
-      segs.push(...m.chunks); words = m.words; ANCHOR = tm.id;
-      loadText(segsToSrt(segs), name); $('srcNote').textContent = 'Transcribed from ' + file.name + '. Edits here update the preview.';
-      trStage(`Transcribing… ${fmt(m.at)} of ${fmt(secs)}`, m.done * 100);
-    }
-    else if (m.type === 'done') {
-      trDone(segs.length ? `Transcribed ${LINES.reduce((a, l) => a + l.words.length, 0)} words into ${LINES.length} captions` + (words ? ', timed word by word.' : '. This model gives phrase timing, so word times are estimated: check them in the cue editor.') + ' Check names and unusual words.' : 'No speech was detected in this video.');
-      seek(0);
-    }
-    else if (m.type === 'error') { worker.terminate(); worker = null; trDone('Transcription failed: ' + m.msg, true); }
+  const tg = trTarget(); if (!tg.m || TR_ON || !MODELS[$('model').value]) return;
+  const job = id => tg.jobs.find(j => j.m.id === id);
+  const inSel = l => { // a caption inside the selected parts (in its own file's time, or on the timeline for captions that belong to no file)
+    const o = ownerOf(l); if (o === null) return tg.tl.some(r => l.start < r[1] && l.end > r[0]);
+    const j = job(o); return !!j && j.rs.some(r => l.start < r[1] && l.end > r[0]);
   };
-  const msg = {audio, language: $('lang').value, plan, base: new URL('./', document.baseURI).href, words: true};
-  const start = w => { w.onmessage = onMsg; w.onerror = ev => { w.terminate(); worker = null; trDone('The transcriber failed to start' + (ev.message ? ': ' + ev.message : '.'), true); }; w.postMessage(msg, [msg.audio.buffer]); };
-  if (!worker) {
-    try { worker = new Worker(URL.createObjectURL(new Blob([$('engine').textContent], {type: 'text/javascript'})), {type: 'module'}); }
-    catch (err) { trDone('This browser can’t run the transcriber. Use Chrome or Edge.', true); return; }
+  const sample = SRC === 'captions' && !EDITED, dropped = sample ? LINES : LINES.filter(inSel);
+  if (dropped.length && EDITED && !confirm2()) return;
+  const keep = sample ? [] : LINES.filter(l => !inSel(l)); // captions outside the selection stay
+  pushHist(); $('undo').disabled = false;
+  TR_ON = true; syncTr(); pause(); $('trCancel').hidden = false; $('trMsg').className = 'msg';
+  const plan = modelPlan(), fresh = tg.jobs.map(() => []), n = tg.jobs.length;
+  let words = true, failed = false;
+  const apply = () => { // new captions (each tagged with its video) merged with the kept ones
+    LINES = keep.concat(...fresh); SEL = -1; CAPSEL.clear(); EDITED = false; SRC = tg.m.name.replace(/\.[^.]+$/, '');
+    BASE = JSON.stringify(LINES); $('srtText').value = karaokeSrt(t => t); CUES = (($('srtText').value.match(/-->/g)) || []).length;
+    keepTime(refresh); syncFollow();
+    $('srcNote').textContent = 'Transcribed from ' + tg.jobs.map(j => j.m.name).join(' and ') + '. Edits here update the preview.';
+  };
+  for (let ji = 0; ji < n && !failed; ji++) {
+    const {m: tm, rs} = tg.jobs[ji], who = n > 1 ? `${tm.name} (${ji + 1} of ${n}): ` : '';
+    trStage(who + 'Reading audio…', 2);
+    let audio;
+    try {
+      audio = (await decodeAudio(tm)).slice(); if (!tm.peaks) { tm.peaks = makePeaks(tm.a16); renderTimeline(); }
+      let p = 0; for (const [a, b] of rs) { audio.fill(0, p, Math.floor(a * 16000)); p = Math.ceil(b * 16000); } audio.fill(0, p); // silence outside the selection: skipped quickly
+    } catch (e) { trDone(`Couldn’t read the audio in ${tm.name}. Try an MP4 with AAC audio.`, true); return; }
+    const secs = audio.length / 16000, segs = [];
+    trStage(who + 'Loading speech model…', 0);
+    const r = await runJob(audio, plan, {
+      msg: m => {
+        if (!TR_ON) return;
+        if (m.type === 'load' && m.total) trStage(who + `Loading speech model… ${(m.loaded / 1048576).toFixed(0)} of ${(m.total / 1048576).toFixed(0)} MB`, m.loaded / m.total * 100);
+        else if (m.type === 'note') $('trMsg').textContent = m.msg;
+        else if (m.type === 'mode') words = m.words;
+        else if (m.type === 'ready') trStage(who + `Transcribing… 0:00 of ${fmt(secs)}`, 0);
+        else if (m.type === 'part') {
+          segs.push(...m.chunks.filter(c => { const mid = (c.s + c.e) / 2; return rs.some(x => mid >= x[0] - 0.05 && mid <= x[1] + 0.05); }));
+          if (!m.words) words = false;
+          fresh[ji] = segs.length ? groupPlain(plainWords(cues(segsToSrt(segs)))).map(l => { l.f = tm.key; return l; }) : [];
+          apply();
+          trStage(who + `Transcribing… ${fmt(m.at)} of ${fmt(secs)}`, m.done * 100);
+        }
+      },
+      error: msg => { failed = true; trDone('Transcription failed: ' + msg, true); }
+    });
+    if (r !== 'done') return; // cancelled or failed: what was transcribed so far stays
   }
-  start(worker);
+  apply();
+  const got = fresh.reduce((a, f) => a + f.length, 0), w = fresh.reduce((a, f) => a + f.reduce((b, l) => b + l.words.length, 0), 0);
+  trDone(got ? `Transcribed ${w} words into ${got} caption${got === 1 ? '' : 's'} in the selected ${tg.parts > 1 ? 'parts' : 'part'}${n > 1 ? ` of ${n} videos` : ''}` + (words ? ', timed word by word.' : '. This model gives phrase timing, so word times are estimated: check them in the cue editor.') + (keep.length ? ` The ${keep.length} caption${keep.length === 1 ? '' : 's'} outside the selection ${keep.length === 1 ? 'was' : 'were'} kept.` : '') + ' Check names and unusual words.' : 'No speech was detected in the selected parts.');
 }
 let confirmArm = 0;
 function confirm2() { // one extra click before replacing edited captions
   if (confirmArm) { clearTimeout(confirmArm); confirmArm = 0; return true; }
-  $('trBtn').textContent = 'Click again: replaces edited captions';
+  $('trBtn').textContent = 'Click again: replaces the captions in the selection';
   confirmArm = setTimeout(() => { confirmArm = 0; $('trBtn').textContent = 'Transcribe'; }, 4000);
   return false;
 }
 $('trBtn').onclick = transcribe;
-$('trCancel').onclick = () => { if (worker) { worker.terminate(); worker = null; } trDone(LINES.length ? `Stopped. Kept the captions transcribed so far.` : 'Transcription cancelled.'); };
+$('trCancel').onclick = () => { if (worker) { worker.terminate(); worker = null; } const r = TR_RES; TR_RES = null; if (r) r('cancel'); trDone(LINES.length ? `Stopped. Kept the captions transcribed so far.` : 'Transcription cancelled.'); };
 
 buildFields(); syncTools(); renderBin(); syncExport(); syncFollow();
 if (!restoreSession()) loadText(SAMPLE, 'captions');
