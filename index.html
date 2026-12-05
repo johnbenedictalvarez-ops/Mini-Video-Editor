@@ -72,6 +72,7 @@ details summary{cursor:pointer;font-weight:600;min-height:32px}
  background:#3a3d44 repeating-conic-gradient(#43464d 0 25%,#3a3d44 0 50%) 0 0/28px 28px}
 .screen canvas{position:absolute;inset:0;width:100%;height:100%}
 .screen{touch-action:pan-y}.screen.zoomed{touch-action:none;cursor:grab}.screen.zoomed.panning{cursor:grabbing}
+.pquick{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
 .zoomBar{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:10px}.zoomBar .note{margin:0;font-size:12px;flex-basis:100%}
 .pzLvl{min-width:44px;text-align:center;font:600 13px ui-monospace,Menlo,Consolas,monospace}
 .monitor:fullscreen{background:#101114;padding:16px;justify-content:center;color:#e8e8ea;height:100vh;box-sizing:border-box}.monitor:fullscreen .note{color:#a9abb3}
@@ -965,7 +966,7 @@ function syncEls(pl) {
     const k = v ? 'v' : 'a', ee = elFor(c, k), el = ee.el; want.add(c.id + k);
     if (el.readyState < 1) continue;
     const ds = inside ? c.in + (T - c.st) * c.sp : c.in;
-    if (!v) { if (ee.g) { ee.g.gain.value = gainOf(c); el.volume = 1; } else el.volume = Math.max(0, Math.min(1, gainOf(c))); }
+    if (!v) { const gn = gainOf(c) * fadeAt(c, inside ? T : c.st); if (ee.g) { ee.g.gain.value = gn; el.volume = 1; } else el.volume = Math.max(0, Math.min(1, gn)); }
     if (el.playbackRate !== c.sp * RATE) el.playbackRate = c.sp * RATE;
     if (pl && inside) { if (!el.seeking && Math.abs(el.currentTime - ds) > 0.25) el.currentTime = ds; if (el.paused) el.play().catch(() => {}); }
     else { if (!el.paused) el.pause(); if (!el.seeking && Math.abs(el.currentTime - ds) > 0.004) el.currentTime = ds; }
@@ -1101,10 +1102,56 @@ new ResizeObserver(() => paint(true)).observe($('screen'));
 /* ---------- adding media ---------- */
 const KIND = f => /^image\//.test(f.type) || /\.(png|jpe?g|webp|gif|bmp|avif)$/i.test(f.name) ? 'image'
   : /^audio\//.test(f.type) || /\.(mp3|wav|m4a|aac|ogg|oga|flac|opus)$/i.test(f.name) ? 'audio' : 'video';
-function probeMedia(m) {
+async function sniff(file) { // what the file really is, from its first bytes (download sites often label files wrongly)
+  if (!file.size) return {bad: 'is empty (0 bytes): the download didn’t finish. Download it again.'};
+  const b = new Uint8Array(await file.slice(0, 64).arrayBuffer()), s = String.fromCharCode(...b), lo = s.replace(/^\uFEFF?[\s\x00]*/, '').slice(0, 15).toLowerCase();
+  if (/^<(!doctype|html|head|body|\?xml|meta|div|script)/.test(lo)) return {bad: 'isn’t a song: it’s a web page the download site saved instead (often an error or “please wait” page). Download the song again, or add the original video and use its sound.'};
+  if (/^#extm3u|^\[playlist\]/i.test(s)) return {bad: 'is a playlist, not the song itself.'};
+  if (s.startsWith('PK')) return {bad: 'is a zip archive: unzip it first and add the song inside.'};
+  if (s.startsWith('ID3')) return {type: 'audio/mpeg'};
+  if (b[0] === 0xFF && (b[1] & 0xF0) === 0xF0 && (b[1] & 0x06) === 0) return {type: 'audio/aac'};
+  if (b[0] === 0xFF && (b[1] & 0xE0) === 0xE0) return {type: 'audio/mpeg'};
+  if (s.slice(4, 8) === 'ftyp') return {type: /^M4[AB]/.test(s.slice(8, 11)) ? 'audio/mp4' : 'video/mp4'};
+  if (s.startsWith('OggS')) return {type: 'audio/ogg'};
+  if (b[0] === 0x1A && b[1] === 0x45 && b[2] === 0xDF && b[3] === 0xA3) return {type: 'audio/webm'};
+  if (s.startsWith('RIFF') && s.slice(8, 12) === 'WAVE') return {type: 'audio/wav'};
+  if (s.startsWith('fLaC')) return {type: 'audio/flac'};
+  if (s.startsWith('FORM') && /AIF/.test(s.slice(8, 12))) return {type: 'audio/aiff'};
+  if (s.startsWith('#!AMR')) return {type: 'audio/amr'};
+  if (s.slice(0, 4) === '0&\u00b2u') return {bad: 'is a WMA (Windows Media) file, which browsers can’t play. Convert it to MP3 first.'};
+  return {type: ''};
+}
+function toWav(buf) { // decoded sound as a plain 16-bit WAV file, which every browser plays
+  const ch = Math.min(2, buf.numberOfChannels), n = buf.length, rate = buf.sampleRate, out = new DataView(new ArrayBuffer(44 + n * ch * 2));
+  const w4 = (o, t) => { for (let i = 0; i < 4; i++) out.setUint8(o + i, t.charCodeAt(i)); };
+  w4(0, 'RIFF'); out.setUint32(4, 36 + n * ch * 2, true); w4(8, 'WAVE'); w4(12, 'fmt '); out.setUint32(16, 16, true); out.setUint16(20, 1, true); out.setUint16(22, ch, true);
+  out.setUint32(24, rate, true); out.setUint32(28, rate * ch * 2, true); out.setUint16(32, ch * 2, true); out.setUint16(34, 16, true); w4(36, 'data'); out.setUint32(40, n * ch * 2, true);
+  const data = [...Array(ch)].map((_, i) => buf.getChannelData(i)); let o = 44;
+  for (let i = 0; i < n; i++) for (let k = 0; k < ch; k++) { const v = Math.max(-1, Math.min(1, data[k][i])); out.setInt16(o, v < 0 ? v * 32768 : v * 32767, true); o += 2; }
+  return new Blob([out.buffer], {type: 'audio/wav'});
+}
+async function probeMedia(m) {
+  if (m.kind !== 'audio') return probeEl(m);
+  const sn = await sniff(m.file); if (sn.bad) throw new Error(sn.bad);
+  try { return await probeEl(m); } catch (e) {}
+  if (sn.type && sn.type !== m.file.type) { // labelled as the wrong kind of file: try again with the right label
+    const url = URL.createObjectURL(new Blob([m.file], {type: sn.type})), old = m.url; m.url = url;
+    try { await probeEl(m); URL.revokeObjectURL(old); return; } catch (e) { URL.revokeObjectURL(url); m.url = old; }
+  }
+  let buf = null; // last try: the sound decoder is more forgiving than the player; keep a WAV copy for playing
+  try { const ctx = new OfflineAudioContext(2, 1, 48000); buf = await ctx.decodeAudioData(await m.file.arrayBuffer()); } catch (e) {}
+  if (buf && buf.length) {
+    const wav = toWav(buf); URL.revokeObjectURL(m.url); m.file = new File([wav], m.name.replace(/\.[^.]+$/, '') + '.wav', {type: 'audio/wav'}); m.url = URL.createObjectURL(m.file); m.converted = true;
+    return probeEl(m);
+  }
+  throw new Error('this browser can’t read that audio file. It may be damaged or only partly downloaded: download it again, or convert it to MP3 or WAV. You can also add the original video and use its sound.');
+}
+function probeEl(m) {
   return new Promise((res, rej) => {
     if (m.kind === 'image') { createImageBitmap(m.file).then(b => { m.bmp = b; m.w = b.width; m.h = b.height; m.dur = Infinity; res(); }, () => rej(new Error('this browser can’t open that picture.'))); return; }
     const el = document.createElement(m.kind === 'audio' ? 'audio' : 'video'); el.preload = 'metadata'; el.muted = true;
+    const to = setTimeout(() => { el.onerror = el.onloadedmetadata = null; el.removeAttribute('src'); el.load(); rej(new Error('timed out')); }, 20000);
+    el.addEventListener('loadedmetadata', () => clearTimeout(to)); el.addEventListener('error', () => clearTimeout(to));
     el.onloadedmetadata = () => { m.dur = el.duration; m.w = el.videoWidth || 0; m.h = el.videoHeight || 0; el.removeAttribute('src'); el.load(); isFinite(m.dur) && m.dur > 0 ? res() : rej(new Error('could not read how long it is.')); };
     el.onerror = () => rej(new Error(m.kind === 'audio' ? 'this browser can’t play that audio file.' : 'this browser can’t play that video. Export an MP4 (H.264) from Premiere and try again.'));
     el.src = m.url;
@@ -1647,6 +1694,9 @@ async function mixAudio(aclips, end, rate) { // every enabled audio clip, at its
   for (const c of aclips) {
     const b = await decodeAt(med(c.m), rate); if (!b) continue;
     const s = ctx.createBufferSource(), g = ctx.createGain(); s.buffer = b; s.playbackRate.value = c.sp; g.gain.value = gainOf(c);
+    const [fi, fo] = fadeLens(c), G = gainOf(c); // fade in and out as gain ramps
+    if (fi > 0) { g.gain.setValueAtTime(0, c.st); g.gain.linearRampToValueAtTime(G, c.st + fi); }
+    if (fo > 0) { g.gain.setValueAtTime(G, c.st + c.d - fo); g.gain.linearRampToValueAtTime(0, c.st + c.d); }
     s.connect(g).connect(ctx.destination); s.start(c.st, c.in, c.d * c.sp); n++;
   }
   return n ? ctx.startRendering() : null;
@@ -1988,7 +2038,7 @@ function clipEl(c) {
     for (let px = 0; px < cw; px++) {
       let mx = 0; const s = Math.floor(a + px * per), e = Math.max(s + 1, Math.floor(a + (px + 1) * per));
       for (let k = s; k < e && k < m.peaks.length; k++) if (m.peaks[k] > mx) mx = m.peaks[k];
-      const hh = Math.max(1, mx * Math.min(1, gainOf(c)) * (ch - 4)); x.fillRect(px, ch / 2 - hh / 2, 1, hh);
+      const hh = Math.max(1, mx * Math.min(1, gainOf(c) * fadeAt(c, c.st + (px + 0.5) / cw * c.d)) * (ch - 4)); x.fillRect(px, ch / 2 - hh / 2, 1, hh);
     }
     d.append(cv);
   }
@@ -2112,7 +2162,7 @@ function selectClip(c, add, solo) {
   else { CSEL = new Set(grp.map(x => x.id)); CAPSEL.clear(); }
   renderTimeline(); renderInsp(); syncTr();
 }
-function splitClip(c, t) { const r = {...c, id: NEXT++, st: t, in: c.in + (t - c.st) * c.sp, d: cEnd(c) - t, tf: c.tf ? {...c.tf} : null}; c.d = t - c.st; CLIPS.push(r); return r; } // each piece gets its own copy of the properties
+function splitClip(c, t) { const r = {...c, id: NEXT++, st: t, in: c.in + (t - c.st) * c.sp, d: cEnd(c) - t, tf: c.tf ? {...c.tf} : null, fi: 0}; c.d = t - c.st; c.fo = 0; CLIPS.push(r); return r; } // the fade-in stays on the first piece, the fade-out on the last // each piece gets its own copy of the properties
 function cutAt(t, list) { // blade: split every listed clip that spans t; linked pieces stay linked to each other
   const gm = new Map(); let n = 0;
   for (const c of list) {
@@ -2448,6 +2498,8 @@ function makePeaks(data) { // loudness per 10 ms
 
 /* ---------- clip properties (like Premiere's Effect Controls) ---------- */
 const gainOf = c => c.mute ? 0 : c.db != null ? Math.pow(10, c.db / 20) : (c.vol ?? 1);
+const fadeLens = c => { const fi = Math.max(0, c.fi || 0), fo = Math.max(0, c.fo || 0), k = fi + fo > c.d ? c.d / (fi + fo) : 1; return [fi * k, fo * k]; }; // fades never overlap
+const fadeAt = (c, t) => { const [fi, fo] = fadeLens(c), x = t - c.st; let f = 1; if (fi > 0 && x < fi) f = Math.min(f, Math.max(0, x / fi)); if (fo > 0 && x > c.d - fo) f = Math.min(f, Math.max(0, (c.d - x) / fo)); return f; };
 const srcDims = c => { const m = med(c.m); return [m.w || S.w, m.h || S.h]; };
 function effTf(c, sw, sh) { // the clip's transform; an untouched clip fits (or fills) the frame, centred
   if (c.tf) return c.tf;
@@ -2550,8 +2602,16 @@ function renderInsp() {
     rng.onchange = () => { endEdit(); renderTimeline(); };
     const dbIn = numCtl(dB, v => aud.forEach(x => { x.db = v; delete x.vol; }), {unit: ' dB', step: 0.2, dec: 1, min: -60, max: 15});
     const mute = el('input', {type: 'checkbox', checked: aud.every(x => x.mute), onchange: () => { beginEdit(); aud.forEach(x => { x.mute = mute.checked; }); endEdit(); if (playing) syncEls(true); renderTimeline(); }});
-    box.append(section('aud', 'Audio', [prow('Volume', dbIn), rng, el('label', {className: 'check pmute'}, [mute, el('span', {textContent: 'Mute'})])],
-      () => { beginEdit(); aud.forEach(x => { x.db = 0; x.mute = false; delete x.vol; }); endEdit(); if (playing) syncEls(true); renderTimeline(); renderInsp(); }));
+    const dmax = Math.min(...aud.map(x => x.d));
+    const fin = numCtl(() => a0.fi || 0, v => aud.forEach(x => { x.fi = v; }), {unit: ' s', step: 0.05, dec: 2, min: 0, max: dmax});
+    const fout = numCtl(() => a0.fo || 0, v => aud.forEach(x => { x.fo = v; }), {unit: ' s', step: 0.05, dec: 2, min: 0, max: dmax});
+    const quick = el('div', {className: 'pquick'}, [0, 1, 2, 3].map(n => el('button', {type: 'button', className: 'small', textContent: n ? n + ' s fades' : 'No fades', title: n ? `Fade in and out over ${n} s` : 'Remove both fades',
+      onclick: () => { beginEdit(); aud.forEach(x => { x.fi = x.fo = Math.min(n, x.d / 2); }); endEdit(); if (playing) syncEls(true); renderTimeline(); renderInsp(); }})));
+    const vEnd = CLIPS.filter(x => isV(x.tr) && x.on).reduce((a, x) => Math.max(a, cEnd(x)), 0), over = aud.filter(x => vEnd > x.st + 0.1 && cEnd(x) > vEnd + 1e-3);
+    const trimV = over.length ? el('button', {type: 'button', className: 'small', textContent: `End with the video (${fmt(vEnd)})`, title: 'Music longer than the video makes the export run on with a black picture: cut it where the last video ends',
+      onclick: () => { pause(); beginEdit(); over.forEach(x => { x.d = vEnd - x.st; }); endEdit(); afterClips(); renderInsp(); }}) : null;
+    box.append(section('aud', 'Audio', [prow('Volume', dbIn), rng, el('label', {className: 'check pmute'}, [mute, el('span', {textContent: 'Mute'})]), prow('Fade in', fin), prow('Fade out', fout), quick, ...(trimV ? [el('div', {className: 'pquick'}, [trimV])] : [])],
+      () => { beginEdit(); aud.forEach(x => { x.db = 0; x.mute = false; x.fi = x.fo = 0; delete x.vol; }); endEdit(); if (playing) syncEls(true); renderTimeline(); renderInsp(); }));
   }
   if (m.hasAudio) { const has = LINES.some(x => ownerOf(x) === m.id); box.append(has
     ? el('p', {className: 'note', textContent: 'This file has captions; they follow its clips.'})

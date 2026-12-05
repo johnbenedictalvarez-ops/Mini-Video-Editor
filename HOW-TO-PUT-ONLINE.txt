@@ -77,6 +77,15 @@ PHONES AND TABLETS
   same menu as a right-click on Android. After an export, "Save to Photos / Share"
   puts the video in Photos or another app.
 
+BACKGROUND MUSIC
+  Add media takes MP3, M4A, WAV, OGG, FLAC and the sound of any video. Music
+  goes on an audio track (A1, or A2 when A1 is in use) at the playhead; drag it
+  to move it, drag its ends to trim, C to cut. Select it and open Properties:
+  Volume (turn music down to about -15 dB under speech), Fade in, Fade out, the
+  1/2/3 s fade buttons, and "End with the video" when the song is longer than
+  the video. Files that download sites label wrongly still open; a file that is
+  really a web page, empty, or WMA gets a message saying so.
+
 PREVIEW ZOOM
   Under the preview: + and - zoom in and out, Fit shows the whole frame again,
   1:1 shows one video pixel per screen pixel, Full screen fills the screen
