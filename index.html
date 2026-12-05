@@ -157,6 +157,10 @@ details summary{cursor:pointer;font-weight:600;min-height:32px}
 .phead::before{content:"";position:absolute;top:0;left:-6px;border:7px solid transparent;border-top-color:#4f8cff}
 .tlBar{flex-wrap:wrap;gap:8px}.tools{display:flex;flex-wrap:wrap;gap:4px}.tools kbd{font:600 10px ui-monospace,Menlo,Consolas,monospace;opacity:.6;margin-left:4px}
 .tools button[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:var(--accInk)}
+.rateLbl{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--mute)}.rateLbl select{min-height:34px;width:auto;padding:4px 8px;font-size:14px}
+.styScope{background:var(--field);border-radius:10px;padding:10px 12px;margin-bottom:10px;font-size:13px}.styScope.on{background:#fff4c2;border:1px solid #f0c400}.styScope b{display:block;font-size:14px;margin-bottom:4px}.styScope .row{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.grp.shared[data-off]>summary::after{content:' (shared)';font-weight:500;color:var(--mute);font-size:13px}.grp.shared[data-off] .fields{opacity:.45;pointer-events:none}
+.capT .cb.sty::after{content:'';position:absolute;right:9px;top:4px;width:7px;height:7px;border-radius:50%;background:#7fd3ff;box-shadow:0 0 0 1px #000}
 .tlInfo{flex:1;font:600 12px ui-monospace,Menlo,Consolas,monospace;color:var(--mute);text-align:center;min-width:120px}
 .ctx{position:fixed;z-index:50;min-width:230px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:4px;box-shadow:0 12px 30px -10px rgba(0,0,0,.5)}
 .ctx button{display:block;width:100%;text-align:left;min-height:34px;border:0;background:none;font-size:14px;padding:0 12px;border-radius:6px}
@@ -219,6 +223,7 @@ details summary{cursor:pointer;font-weight:600;min-height:32px}
     </section>
 
     <section class="pane">
+      <div class="styScope" id="styScope" role="status"></div>
       <div class="groups">
         <details class="grp"><summary>Text</summary>
           <div class="fields" data-g="text"></div>
@@ -231,19 +236,16 @@ details summary{cursor:pointer;font-weight:600;min-height:32px}
           <p class="note">Main highlight is for words wrapped in *asterisks*; every other word uses the spoken highlight. A size set on one word in the cue editor overrides both.</p></details>
         <details class="grp"><summary>Position and spacing</summary><div class="fields" data-g="place"></div></details>
         <details class="grp"><summary>Stroke and shadow</summary><div class="fields" data-g="fx"></div></details>
-        <details class="grp"><summary>Line breaks</summary><div class="fields" data-g="lines"></div></details>
-        <details class="grp"><summary>Output size and frame rate</summary><div class="fields" data-g="out"></div>
+        <details class="grp shared"><summary>Line breaks</summary><div class="fields" data-g="lines"></div></details>
+        <details class="grp shared"><summary>Output size and frame rate</summary><div class="fields" data-g="out"></div>
           <p class="note">Width, height and frame rate must match your Premiere sequence.</p></details>
       </div>
       <button id="reset" type="button" class="small" style="margin-top:10px">Reset style to defaults</button>
     </section>
 
     <section class="pane stack">
-      <label class="qual">Quality<select id="expQ">
-        <option value="high">High: about 2× the original bitrate (recommended)</option>
-        <option value="max">Maximum: about 3× the original bitrate, bigger file</option>
-        <option value="match">Match original bitrate: smallest file</option>
-      </select></label>
+      <label class="qual">Quality<select id="expQ"></select></label>
+      <p class="note" id="qualNote"></p>
       <button class="go" id="exportVid" type="button" disabled>Export video with captions (.mp4)</button>
       <button id="cancelExp" type="button" class="small" hidden>Cancel export</button>
       <div class="bar" aria-hidden="true"><i id="expProg"></i></div>
@@ -297,13 +299,8 @@ details summary{cursor:pointer;font-weight:600;min-height:32px}
 
   <section class="tline pane" aria-label="Timeline">
     <div class="tlBar">
-      <span class="tools" role="toolbar" aria-label="Timeline tools">
-        <button type="button" class="small tool" data-tool="sel" aria-pressed="true" title="Selection (V): move clips, drag edges to trim">Select <kbd>V</kbd></button>
-        <button type="button" class="small tool" data-tool="ripple" aria-pressed="false" title="Ripple edit (B): trim an edge and close the gap">Ripple <kbd>B</kbd></button>
-        <button type="button" class="small tool" data-tool="roll" aria-pressed="false" title="Rolling edit (N): drag a cut between two clips">Rolling <kbd>N</kbd></button>
-        <button type="button" class="small tool" data-tool="razor" aria-pressed="false" title="Razor: click a clip to cut it there. Press C to cut what is selected at the playhead.">Razor</button>
-        <button type="button" class="small" id="snap" aria-pressed="true" title="Snap to clip edges and the playhead (S)">Snap <kbd>S</kbd></button>
-      </span>
+      <label class="rateLbl">Playback speed <select id="rate" aria-label="Playback speed">
+        <option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2">2×</option></select></label>
       <span class="tlInfo" id="tlInfo" role="status"></span>
       <span class="tlZoom"><button type="button" class="small" id="zOut" aria-label="Zoom out">−</button><button type="button" class="small" id="zFit">Fit</button><button type="button" class="small" id="zIn" aria-label="Zoom in">+</button></span>
     </div>
@@ -320,7 +317,7 @@ details summary{cursor:pointer;font-weight:600;min-height:32px}
         <div class="marq" id="marq" hidden></div>
       </div>
     </div>
-    <p class="note tlHint">Click the ruler to move the playhead. Click, Shift-click or drag a box to select clips and captions; C cuts only what is selected at the playhead. Drag clips to move them (a busy track sends them to an empty one; hold Ctrl to replace instead). Drag an edge to trim. Alt-click picks one side of a linked clip. Delete removes, Shift+Delete ripple deletes, Ctrl+Z undoes, right-click for more.</p>
+    <p class="note tlHint">Click the ruler to move the playhead. Click, Shift-click or drag a box to select clips and captions; C cuts only what is selected at the playhead. Drag clips to move them (a busy track sends them to an empty one; hold Ctrl to replace instead). Drag an edge to trim. Keys V select, B ripple, N rolling edit, S snap on/off. Alt-click picks one side of a linked clip. Delete removes, Shift+Delete ripple deletes, Ctrl+Z undoes, right-click for more.</p>
   </section>
 </div>
 <div class="ctx" id="ctx" role="menu" hidden></div>
@@ -463,7 +460,7 @@ self.onmessage = async e => {
 <script>
 {
 const $ = id => document.getElementById(id);
-const DEF = {w:2160,h:3840,fps:60,size:70,active:85,caps:true,x:0,y:-283,stroke:6,shOp:100,shAng:135,shDist:3,shSize:6,shBlur:12,
+const DEF = {w:1080,h:1920,fps:60,size:70,active:85,caps:true,x:0,y:-283,stroke:6,shOp:100,shAng:135,shDist:3,shSize:6,shBlur:12,
   white:'#ffffff',yellow:'#ffd400',red:'#ff2d2d',maxChars:20,maxWords:4,gap:22,frame:'full',rows:1,lh:115,mainSize:100,emphSpoken:false,emphMain:false};
 const FIELDS = [
   ['text','size','Font size','num'],['text','rows','Lines','rows'],['text','lh','Line spacing (%)','num'],['text','caps','All caps','bool'],
@@ -692,7 +689,7 @@ function fixLine(l) { // line runs from its first lit word to its last word's en
 
 /* ---------- line editor ---------- */
 function select(i, stay) { // stay: picked on the timeline, so the playhead stays where it is
-  pause(); SEL = i; renderEditor(); CAPSEL = new Set(LINES[i] ? [LINES[i]] : []); if (CSEL.size) { CSEL.clear(); renderInsp(); }
+  pause(); SEL = i; renderEditor(); CAPSEL = new Set(LINES[i] ? [LINES[i]] : []); syncStyleUI(); if (CSEL.size) { CSEL.clear(); renderInsp(); }
   const at = !stay && LINES[i] ? s2t(LINES[i].start, LINES[i]) : null; if (at !== null) seek(at + 0.001);
   document.querySelectorAll('#lines button').forEach(b => b.classList.toggle('sel', +b.dataset.i === i));
   document.querySelectorAll('#capTrack .cb').forEach(b => b.classList.toggle('sel', +b.dataset.i === i));
@@ -812,7 +809,7 @@ function state(t) { // the caption showing at timeline time t; each line is look
     const l = LINES[k], o = ownerOf(l); if (!at.has(o)) at.set(o, srcAt(t, o));
     const s = at.get(o), y = l.ly || 0; if (s !== null && l.start <= s && s < l.end && y > by) { best = k; bs = s; by = y; }
   }
-  return best < 0 ? {li: -1, items: []} : stateSrc(bs, best);
+  return best < 0 ? {li: -1, items: []} : withLine(LINES[best], () => stateSrc(bs, best));
 }
 function stateSrc(t, li) {
   if (li < 0) return {li, items: []};
@@ -826,7 +823,10 @@ function stateSrc(t, li) {
   return {li, items};
 }
 const keyOf = st => st.li < 0 ? 'blank' : st.li + '|' + st.items.map(i => i.on ? i.size : '').join(',');
-function draw(st) {
+const PER_LINE = ['size','lh','caps','white','yellow','emphSpoken','active','red','emphMain','mainSize','x','y','gap','stroke','shOp','shAng','shDist','shSize','shBlur'];
+function withLine(l, fn) { if (!l || !l.st) return fn(); const S0 = S; S = {...S0, ...l.st}; try { return fn(); } finally { S = S0; } }
+function draw(st) { return withLine(st.li >= 0 ? LINES[st.li] : null, () => drawCore(st)); }
+function drawCore(st) {
   if (big.width !== S.w || big.height !== S.h) { big.width = S.w; big.height = S.h; }
   const ctx = big.getContext('2d'); ctx.clearRect(0, 0, S.w, S.h);
   if (st.li < 0) return big;
@@ -934,7 +934,7 @@ function syncEls(pl) {
     if (el.readyState < 1) continue;
     const ds = inside ? c.in + (T - c.st) * c.sp : c.in;
     if (!v) { if (ee.g) { ee.g.gain.value = gainOf(c); el.volume = 1; } else el.volume = Math.max(0, Math.min(1, gainOf(c))); }
-    if (el.playbackRate !== c.sp) el.playbackRate = c.sp;
+    if (el.playbackRate !== c.sp * RATE) el.playbackRate = c.sp * RATE;
     if (pl && inside) { if (!el.seeking && Math.abs(el.currentTime - ds) > 0.25) el.currentTime = ds; if (el.paused) el.play().catch(() => {}); }
     else { if (!el.paused) el.pause(); if (!el.seeking && Math.abs(el.currentTime - ds) > 0.004) el.currentTime = ds; }
   }
@@ -959,7 +959,7 @@ function drawPic() {
     drawClip(c, L, sw, sh, W / S.w, x => x.drawImage(src, 0, 0, sw, sh));
   }
 }
-let EXPORTING = false;
+let EXPORTING = false, RATE = 1; // RATE: preview playback speed (does not change the export)
 const syncExport = () => { const b = $('exportVid'); if (b) b.disabled = !CLIPS.length || EXPORTING; };
 function seek(t) { T = Math.max(0, Math.min(span(), t)); if (!playing) syncEls(false); paint(); }
 function masterT() { // the audio clip playing under the playhead keeps picture, captions and sound in step
@@ -971,17 +971,18 @@ function masterT() { // the audio clip playing under the playhead keeps picture,
 }
 function tick(now) {
   if (!playing) return;
-  const clock = (now - t0) / 1000, m = masterT();
-  if (m !== null && Math.abs(m - clock) < 0.35) { T = Math.max(T, m); t0 = now - T * 1000; } else T = clock;
+  const clock = (now - t0) / 1000 * RATE, m = masterT();
+  if (m !== null && Math.abs(m - clock) < 0.35 * Math.max(1, RATE)) { T = Math.max(T, m); t0 = now - T * 1000 / RATE; } else T = clock;
   if (T >= span()) { T = span(); pause(); }
   syncEls(playing); paint(); if (playing) requestAnimationFrame(tick);
 }
 function play() {
   if (!span()) return; if (T >= span() - 0.01) T = 0;
-  acx(); playing = true; $('play').textContent = 'Pause'; t0 = performance.now() - T * 1000; syncEls(true); requestAnimationFrame(tick);
+  acx(); playing = true; $('play').textContent = 'Pause'; t0 = performance.now() - T * 1000 / RATE; syncEls(true); requestAnimationFrame(tick);
 }
 function pause() { playing = false; $('play').textContent = 'Play'; for (const e of ELS.values()) if (!e.el.paused) e.el.pause(); }
 $('play').onclick = () => playing ? pause() : play();
+$('rate').onchange = e => { RATE = +e.target.value || 1; if (playing) { t0 = performance.now() - T * 1000 / RATE; syncEls(true); } };
 document.addEventListener('keydown', e => {
   const tg = e.target, typing = tg.isContentEditable || /^(TEXTAREA|SELECT)$/.test(tg.tagName) || (tg.tagName === 'INPUT' && !/^(range|checkbox|color|file)$/.test(tg.type));
   if (typing) return;
@@ -1000,7 +1001,7 @@ document.addEventListener('keydown', e => {
   if (e.shiftKey && e.code === 'KeyE' && CSEL.size) { e.preventDefault(); toggleEnable(); return; }
   const tool = {KeyV: 'sel', KeyB: 'ripple', KeyN: 'roll'}[e.code];
   if (tool && !e.shiftKey) { setTool(tool); return; }
-  if (e.code === 'KeyS' && !e.shiftKey) { SNAP = !SNAP; syncTools(); return; }
+  if (e.code === 'KeyS' && !e.shiftKey) { SNAP = !SNAP; syncTools('snap'); return; }
   if (!span()) return;
   if (e.code === 'Space') { e.preventDefault(); if (tg.blur && tg !== document.body) tg.blur(); playing ? pause() : play(); }
   else if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') { e.preventDefault(); pause(); seek(T + (e.code === 'ArrowLeft' ? -1 : 1) * (e.shiftKey ? 1 : 1 / S.fps)); }
@@ -1109,8 +1110,16 @@ function buildFields() {
     const k = el.dataset.k;
     if (el.type === 'checkbox') el.checked = !!S[k]; else el.value = S[k];
     el.oninput = () => {
-      const v = el.type === 'checkbox' ? (el.checked ? '1' : '0') : el.value; S[k] = typeof DEF[k] === 'boolean' ? v === '1' : typeof DEF[k] === 'number' ? (v === '' ? DEF[k] : +v) : v;
-      if (k === 'w' || k === 'h') { S[k] = Math.max(16, Math.round(S[k])); }
+      const v = el.type === 'checkbox' ? (el.checked ? '1' : '0') : el.value;
+      let val = typeof DEF[k] === 'boolean' ? v === '1' : typeof DEF[k] === 'number' ? (v === '' ? DEF[k] : +v) : v;
+      if (k === 'w' || k === 'h') val = Math.max(16, Math.round(val));
+      const tg = styleTargets();
+      if (tg && PER_LINE.includes(k)) { // only the selected captions
+        styleHist();
+        tg.forEach(l => { const o = {...(l.st || {})}; if (val === S[k]) delete o[k]; else o[k] = val; if (Object.keys(o).length) l.st = o; else delete l.st; });
+        EDITED = true; showIf({...S, ...(tg[0].st || {})}); lastKey = ''; keepTime(refresh); return;
+      }
+      S[k] = val; if (k === 'w' || k === 'h' || k === 'fps') fillQual();
       try { localStorage.setItem('cr2.capStyle', JSON.stringify(S)); } catch (e) {}
       showIf();
       if (k === 'maxChars' || k === 'maxWords' || k === 'rows') { const had = EDITED; parse($('srtText').value); if (had) note('Line edits were reset because the line settings changed.'); }
@@ -1118,8 +1127,28 @@ function buildFields() {
     };
   });
 }
-function showIf() { document.querySelectorAll('.fields label[data-if]').forEach(l => { l.hidden = !S[l.dataset.if]; }); }
-$('reset').onclick = () => { S = {...DEF}; try { localStorage.removeItem('cr2.capStyle'); } catch (e) {} fontDB('readwrite', st => st.delete('font')); FAMILY = DEFAULT_FAMILY; WEIGHT = 700; $('fontName').textContent = 'Default: Montserrat Bold'; buildFields(); refresh(); };
+function showIf(src = S) { document.querySelectorAll('.fields label[data-if]').forEach(l => { l.hidden = !src[l.dataset.if]; }); }
+const styleTargets = () => { const l = [...CAPSEL].filter(x => LINES.includes(x)); return l.length ? l : null; };
+let SH_ON = false, SH_T = 0;
+function styleHist() { if (!SH_ON) { pushHist(); $('undo').disabled = false; SH_ON = true; } clearTimeout(SH_T); SH_T = setTimeout(() => { SH_ON = false; }, 1200); } // one undo step per burst of changes
+let STY_SIG = '';
+function syncStyleUI(force) { // the style panel shows (and edits) the selected captions, or the shared style
+  const tg = styleTargets(), src = tg ? {...S, ...(tg[0].st || {})} : S;
+  const sig = (tg ? tg.map(l => LINES.indexOf(l) + ':' + JSON.stringify(l.st || {})).join('|') : 'all') + JSON.stringify(S);
+  if (sig === STY_SIG && !force) return; STY_SIG = sig;
+  document.querySelectorAll('.fields [data-k]').forEach(el => { if (el === document.activeElement) return; const k = el.dataset.k; if (el.type === 'checkbox') el.checked = !!src[k]; else el.value = src[k]; });
+  showIf(src);
+  document.querySelectorAll('.grp.shared').forEach(g => { if (tg) g.dataset.off = ''; else delete g.dataset.off; });
+  const box = $('styScope'); box.classList.toggle('on', !!tg); box.textContent = '';
+  if (!tg) { box.append(el('b', {textContent: 'Style for all captions'}), el('span', {textContent: 'To style only some captions, select them on the timeline (click, Shift-click or drag a box), then change the settings below.'})); return; }
+  const n = tg.length, own = tg.filter(l => l.st).length;
+  box.append(el('b', {textContent: `Styling ${n} selected caption${n === 1 ? '' : 's'} only`}),
+    el('span', {textContent: 'Text, highlights, position, stroke and shadow change for these captions only. Line breaks and output size stay shared.'}),
+    el('div', {className: 'row'}, [
+      el('button', {type: 'button', className: 'small', textContent: 'Use the shared style again', disabled: !own, onclick: () => { pushHist(); $('undo').disabled = false; tg.forEach(l => { delete l.st; }); EDITED = true; lastKey = ''; keepTime(refresh); syncStyleUI(true); }}),
+      el('button', {type: 'button', className: 'small', textContent: 'Style all captions', onclick: () => { CAPSEL.clear(); renderTimeline(); }})]));
+}
+$('reset').onclick = () => { const tg = styleTargets(); if (tg) { pushHist(); tg.forEach(l => { delete l.st; }); EDITED = true; lastKey = ''; keepTime(refresh); syncStyleUI(true); return; } S = {...DEF}; try { localStorage.removeItem('cr2.capStyle'); } catch (e) {} fontDB('readwrite', st => st.delete('font')); FAMILY = DEFAULT_FAMILY; WEIGHT = 700; $('fontName').textContent = 'Default: Montserrat Bold'; buildFields(); refresh(); };
 const note = t => { $('msg').className = 'msg'; $('msg').textContent = t; };
 
 /* ---------- inputs ---------- */
@@ -1221,10 +1250,12 @@ async function toPng(c) { // own encoder: Sub filter + zlib compresses the trans
   const ih = new Uint8Array(13), dv = new DataView(ih.buffer); dv.setUint32(0, W); dv.setUint32(4, H); ih.set([8, 6, 0, 0, 0], 8);
   return new Blob([new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ih), chunk('IDAT', z), chunk('IEND', new Uint8Array(0))], {type: 'image/png'});
 }
-function framer() { // full frame, or just the caption band
-  const strip = S.frame === 'strip', fs = Math.max(S.size, ...LINES.flatMap(l => l.words.map(maxSize)));
-  const sh = strip ? Math.ceil((fs * 1.6 + (S.rows === 2 ? fs * S.lh / 100 : 0) + 2 * (S.stroke + S.shSize + S.shBlur * 2 + S.shDist + 4)) / 2) * 2 : S.h;
-  const sTop = Math.round(S.h / 2 + S.y - sh / 2), sc = document.createElement('canvas'); sc.width = S.w; sc.height = sh;
+function framer() { // full frame, or just the band the captions use (every caption's own size and position counted)
+  const strip = S.frame === 'strip';
+  const band = (LINES.length ? LINES : [null]).map(l => withLine(l, () => { const fs = Math.max(S.size, ...(l ? l.words.map(maxSize) : [])), h = fs * 1.6 + (S.rows === 2 ? fs * S.lh / 100 : 0) + 2 * (S.stroke + S.shSize + S.shBlur * 2 + S.shDist + 4); return [S.h / 2 + S.y - h / 2, S.h / 2 + S.y + h / 2]; }));
+  const bTop = Math.floor(Math.min(...band.map(b => b[0]))), bBot = Math.ceil(Math.max(...band.map(b => b[1])));
+  const sh = strip ? Math.ceil((bBot - bTop) / 2) * 2 : S.h;
+  const sTop = strip ? bTop : 0, sc = document.createElement('canvas'); sc.width = S.w; sc.height = sh;
   const frame = st => { const b = draw(st); if (!strip) return b; const x = sc.getContext('2d'); x.clearRect(0, 0, S.w, sh); x.drawImage(b, 0, sTop, S.w, sh, 0, 0, S.w, sh); return sc; };
   return {frame, strip, sh, pos: [S.w / 2, sTop + sh / 2], N: Math.max(1, Math.ceil(span() * S.fps - 1e-6))};
 }
@@ -1334,6 +1365,33 @@ function trackTiming(mp4, trak, movieScale) { // edit list: where presentation s
   for (const e of es) { if (e.media_time === -1) delay += e.segment_duration / movieScale; else { mediaTime = e.media_time; break; } }
   return {mediaTime, delay};
 }
+// YouTube's recommended upload bitrates (Mbps) for SDR video: [24–30 fps, 48–60 fps]. 240p and 144p are scaled down from 360p.
+const QUALS = [[2160, '4K', 45, 68], [1440, 'HD', 16, 24], [1080, 'HD', 8, 12], [720, '', 5, 7.5], [480, '', 2.5, 4], [360, '', 1, 1.5], [240, '', 0.5, 0.75], [144, '', 0.25, 0.35]];
+function qualSize(v) { // the exact export size: the output frame scaled so its short side is the chosen p
+  const ev = n => Math.max(2, Math.round(n / 2) * 2);
+  if (v === 'auto' || !QUALS.some(q => String(q[0]) === v)) return {w: ev(S.w), h: ev(S.h), p: null};
+  const p = +v, k = p / Math.min(S.w, S.h); return {w: ev(S.w * k), h: ev(S.h * k), p};
+}
+function qualBitrate(w, h, fps) { // the tier whose short side is nearest, scaled by pixel count when the size is unusual
+  const short = Math.min(w, h), q = QUALS.reduce((a, b) => Math.abs(b[0] - short) < Math.abs(a[0] - short) ? b : a);
+  const base = (fps >= 47 ? q[3] : q[2]) * 1e6, std = q[0] * Math.round(q[0] * 16 / 9);
+  return q[0] === short ? base : Math.round(base * Math.min(2, Math.max(0.5, (w * h) / std)) / 1000) * 1000; // standard sizes get YouTube's figure exactly
+}
+const mbps = b => (b >= 1e6 ? String(+(b / 1e6).toFixed(b < 1e7 ? 2 : 1)) + ' Mbps' : Math.round(b / 1000) + ' kbps');
+function fillQual() {
+  const sel = $('expQ'); if (!sel) return;
+  let v = sel.value; if (!v) { try { v = localStorage.getItem('cr2.expQ2') || 'auto'; } catch (e) { v = 'auto'; } }
+  const fps = S.fps, opt = (val, label) => { const z = qualSize(val); return `<option value="${val}">${label} · ${z.w} × ${z.h} · ${mbps(qualBitrate(z.w, z.h, fps))}</option>`; };
+  sel.innerHTML = opt('auto', 'Auto: output size') + QUALS.map(q => opt(String(q[0]), q[0] + 'p' + (q[1] ? ' ' + q[1] : ''))).join('');
+  sel.value = [...sel.options].some(o => o.value === v) ? v : 'auto';
+  syncQualNote();
+}
+function syncQualNote() {
+  const z = qualSize($('expQ').value), m = MEDIA.find(x => x.kind === 'video' && CLIPS.some(c => c.m === x.id && c.tr === 'V1')) || MEDIA.find(x => x.kind === 'video');
+  const up = m && m.w && Math.min(z.w, z.h) > Math.min(m.w, m.h) + 1;
+  $('qualNote').textContent = `Exports exactly ${z.w} × ${z.h} at ${S.fps} fps, ${mbps(qualBitrate(z.w, z.h, S.fps))}.` + (up ? ` That is larger than ${m.name} (${m.w} × ${m.h}): it gets scaled up, which makes a bigger file but adds no detail.` : '');
+}
+$('expQ').addEventListener('change', () => { try { localStorage.setItem('cr2.expQ2', $('expQ').value); } catch (e) {} syncQualNote(); });
 async function pickEncoder(family, w, h, fps, bitrate, q) {
   const lists = {
     avc: ['avc1.640034', 'avc1.640033', 'avc1.640032', 'avc1.64002A', 'avc1.4D0034'],
@@ -1343,13 +1401,13 @@ async function pickEncoder(family, w, h, fps, bitrate, q) {
   };
   const force = window.__expForce || {};
   const order = force.family ? [force.family] : [family, ...['avc', 'hevc', 'vp9', 'av1'].filter(f => f !== family)];
-  for (const fam of order) for (const mode of force.mode ? [force.mode] : q.bitrateOnly ? ['variable'] : ['quantizer', 'variable']) for (const codec of lists[fam]) {
+  for (const fam of order) for (const mode of force.mode ? [force.mode] : q.cbr ? ['constant', 'variable'] : q.bitrateOnly ? ['variable'] : ['quantizer', 'variable']) for (const codec of lists[fam]) {
     // constant quality ('quantizer') when the browser offers it, otherwise a generous bitrate
     const cfg = {codec, width: w, height: h, framerate: fps, bitrateMode: mode, latencyMode: 'quality'};
     if (mode !== 'quantizer') cfg.bitrate = Math.round(bitrate);
     if (fam === 'avc') cfg.avc = {format: 'avc'};
     if (fam === 'hevc') cfg.hevc = {format: 'hevc'};
-    try { const r = await VideoEncoder.isConfigSupported(cfg); if (r.supported) return {cfg: r.config, family: fam, q: mode === 'quantizer' ? (fam === 'vp9' || fam === 'av1' ? q.vpx : q.h26x) : null}; } catch (e) {}
+    try { const r = await VideoEncoder.isConfigSupported(cfg); if (r.supported) return {cfg: r.config, family: fam, mode, q: mode === 'quantizer' ? (fam === 'vp9' || fam === 'av1' ? q.vpx : q.h26x) : null}; } catch (e) {}
   }
   return null;
 }
@@ -1464,15 +1522,12 @@ async function exportEdit(quality, saveTo, onProgress) {
   if (!(await window.libsReady)) throw new Error('The video export files could not be loaded. Upload mp4box.all.min.js and mp4-muxer.js to your GitHub repository (next to index.html is fine), then press Ctrl+F5.');
   if (!('VideoEncoder' in window) || !('VideoDecoder' in window)) throw new Error('This browser cannot encode video. Use Chrome or Edge on a computer.');
   const END = tlEnd(); if (!(END > 0)) throw new Error('The timeline is empty. Add a video first.');
-  const W = Math.max(2, Math.round(S.w / 2) * 2), H = Math.max(2, Math.round(S.h / 2) * 2), fps = S.fps, N = Math.max(1, Math.ceil(END * fps - 1e-6));
+  const QZ = qualSize(quality), W = QZ.w, H = QZ.h, fps = S.fps, N = Math.max(1, Math.ceil(END * fps - 1e-6)); // exact size of the chosen quality
   const vclips = CLIPS.filter(c => isV(c.tr) && c.on), aclips = CLIPS.filter(c => !isV(c.tr) && c.on && med(c.m).hasAudio && gainOf(c) > 0);
   const SRCS = new Map();
   for (const c of vclips) { const m = med(c.m); if (m.kind === 'video' && !SRCS.has(m.id)) SRCS.set(m.id, await videoSource(m)); }
   const v1 = vclips.find(c => c.tr === 'V1' && SRCS.has(c.m)) || vclips.find(c => SRCS.has(c.m)), main = v1 ? SRCS.get(v1.m) : null;
-  const mult = {match: 1.5, high: 3, max: 5}[quality] || 3, floor = {match: 0.08, high: 0.15, max: 0.25}[quality] || 0.15;
-  const scaled = main ? main.bits * (W * H) / (main.W * main.H) : 0;
-  const bitrate = Math.min(200e6, Math.max(scaled * mult, W * H * fps * floor));
-  const qs = {match: {bitrateOnly: true}, high: {h26x: 16, vpx: 18}, max: {h26x: 10, vpx: 10}}[quality] || {h26x: 16, vpx: 18};
+  const bitrate = qualBitrate(W, H, fps), qs = {cbr: true}; // the chosen quality's bitrate, held constant where the encoder allows
   const enc = await pickEncoder(main ? main.fam : 'avc', W, H, fps, bitrate, qs);
   if (!enc) throw new Error(`This browser can't encode ${W}×${H} video. Try Chrome or Edge, or a smaller output size.`);
   // sound: every audio clip mixed down, then encoded once (AAC where the browser has it, otherwise Opus)
@@ -1589,7 +1644,7 @@ async function exportEdit(quality, saveTo, onProgress) {
   }
   muxer.finalize();
   onProgress(1, 0);
-  return {frames: N, w: W, h: H, fps, bitrate, mode: enc.q !== null ? 'constant quality' : 'bitrate', codec: enc.cfg.codec, audio: aplan ? aplan.mux : null, audioKbps: aplan ? aplan.cfg.bitrate / 1000 : 0, audioWanted: aclips.length > 0,
+  return {frames: N, w: W, h: H, fps, bitrate, mode: enc.mode, p: QZ.p, codec: enc.cfg.codec, audio: aplan ? aplan.mux : null, audioKbps: aplan ? aplan.cfg.bitrate / 1000 : 0, audioWanted: aclips.length > 0,
     yuvFrames, rgbFrames, buffer: saveTo ? null : target.buffer};
 }
 $('exportVid').onclick = async () => {
@@ -1616,19 +1671,19 @@ $('exportVid').onclick = async () => {
     });
     if (stream) await stream.close();
     if (tmpHandle) saveFile(await tmpHandle.getFile(), name); else if (!stream) saveFile(new Blob([r.buffer], {type: 'video/mp4'}), name);
-    msg.textContent = `Saved ${name}: ${r.w}×${r.h}, ${Math.round(r.fps * 100) / 100} fps, ${r.frames} frames, ${r.codec.split('.')[0].toUpperCase()} ${r.mode === 'bitrate' ? Math.round(r.bitrate / 1e6) + ' Mbps' : 'constant quality'}` + (r.audio === 'aac' ? `, sound AAC ${r.audioKbps} kbps` : r.audio === 'opus' ? ', sound Opus' : ', no sound') + '.'
+    msg.textContent = `Saved ${name}: ${r.p ? r.p + 'p, ' : ''}${r.w} × ${r.h}, ${Math.round(r.fps * 100) / 100} fps, ${r.frames} frames, ${/^avc/.test(r.codec) ? 'H.264' : /^hvc|^hev/.test(r.codec) ? 'H.265' : r.codec.split('.')[0].toUpperCase()} ${mbps(r.bitrate)} ${r.mode === 'constant' ? 'constant' : 'average'}` + (r.audio === 'aac' ? `, sound AAC ${r.audioKbps} kbps` : r.audio === 'opus' ? ', sound Opus' : ', no sound') + '.'
       + (r.audio === 'opus' ? ' This browser can’t make AAC sound, so the sound is Opus: VLC and browsers play it, but Premiere and the Windows player don’t. Try Chrome or Edge on Windows or a Mac.' : '')
       + (!r.audio && r.audioWanted ? ' The sound couldn’t be read or encoded in this browser. Try Chrome or Edge.' : '')
-      + (first.kind === 'video' && (first.w !== r.w || first.h !== r.h) ? ` ${first.name} is ${first.w}×${first.h}, so it was scaled to the output size. Set Output size and frame rate to match it for a faster, smaller export.` : '');
+      + (first.kind === 'video' && (first.w !== r.w || first.h !== r.h) ? ` ${first.name} is ${first.w} × ${first.h}, so it was scaled to ${r.w} × ${r.h}.` : '');
   } catch (err) {
     try { if (stream) await stream.abort(); } catch (e) {}
     msg.className = 'msg err'; msg.textContent = (err && err.message) || String(err);
   } finally { EXPORTING = false; syncExport(); $('cancelExp').hidden = true; }
 };
 $('cancelExp').onclick = () => { CANCEL_EXP = true; };
-window.__capTest.exportFinished = q => exportEdit(q || 'high', null, () => {}).then(r => { window.__lastExport = new Blob([r.buffer], {type: 'video/mp4'}); return {...r, buffer: undefined}; });
+window.__capTest.exportFinished = q => exportEdit(q || 'auto', null, () => {}).then(r => { window.__lastExport = new Blob([r.buffer], {type: 'video/mp4'}); return {...r, buffer: undefined}; });
 window.__capTest.exportFile = async (f, q) => { MEDIA = []; CLIPS = []; ANCHOR = null; await addMedia([f], null); return window.__capTest.exportFinished(q); };
-window.__capTest.exportToStream = ws => exportEdit('high', ws, () => {}).then(r => ({...r, buffer: undefined}));
+window.__capTest.exportToStream = ws => exportEdit('auto', ws, () => {}).then(r => ({...r, buffer: undefined}));
 window.__capTest.nle = () => ({CLIPS, MEDIA: MEDIA.map(m => ({id: m.id, name: m.name, kind: m.kind, dur: m.dur, hasAudio: m.hasAudio})), ANCHOR, CSEL: [...CSEL], T, span: span()});
 window.__capTest.capSrc = capSrc; window.__capTest.s2t = s2t; window.__capTest.pps = () => PPS;
 window.__capTest.setClips = (list, anchor) => { const ids = MEDIA.map(m => m.id); CLIPS = list.map(c => ({in: 0, sp: 1, on: true, db: 0, mute: false, fit: 'fit', tf: null, g: null, ...c, m: ids[c.m], id: NEXT++})); if (anchor !== undefined) ANCHOR = ids[anchor]; CSEL.clear(); afterClips(); };
@@ -1716,7 +1771,7 @@ function renderTimeline() {
   if (!DRAG) ccRows = Math.min(CC_N, Math.max(1, ...LINES.map(l => lyOf(l) + 1)) + 1); // one empty track above the highest used one to drag into; steady while dragging
   cap.style.height = (ccRows * CC_H + 6) + 'px'; cap.dataset.rows = ccRows;
   for (const bk of capBlocks()) {
-    const l = LINES[bk.i], b = document.createElement('div'); b.className = 'cb' + (CAPSEL.has(l) ? ' sel' : ''); b.dataset.i = bk.i; b.dataset.sp = bk.sp;
+    const l = LINES[bk.i], b = document.createElement('div'); b.className = 'cb' + (CAPSEL.has(l) ? ' sel' : '') + (l.st ? ' sty' : ''); b.dataset.i = bk.i; b.dataset.sp = bk.sp;
     b.style.left = X(bk.a) + 'px'; b.style.width = Math.max(3, (bk.b - bk.a) * PPS) + 'px'; b.style.top = (3 + (ccRows - 1 - Math.min(ccRows - 1, lyOf(l))) * CC_H) + 'px';
     if (ccRows > 1) b.title = `CC${lyOf(l) + 1} · `;
     b.title = (b.title || '') + `${fmt(bk.a)} – ${fmt(bk.b)}  ${l.words.map(w => disp(w.text)).join(' ')}`;
@@ -1729,7 +1784,7 @@ function renderTimeline() {
     for (const c of CLIPS) if (c.tr === tr) row.append(clipEl(c));
   }
   if (!CLIPS.length) $('trV1').insertAdjacentHTML('beforeend', '<span class="empty">Add a video, picture or music with Add media, or drop files here.</span>');
-  paintHead();
+  paintHead(); syncStyleUI();
 }
 function paintHead() {
   $('phead').style.left = X(T) + 'px';
@@ -1793,7 +1848,7 @@ function clipEdit(fn) { pause(); pushHist(); fn(); afterClips(); }
 function afterClips() {
   CLIPS = CLIPS.filter(c => c.d > 1e-4 && med(c.m));
   for (const id of [...CSEL]) if (!byId(id)) CSEL.delete(id);
-  relayer(); updateCueTimes(); renderTimeline(); renderInsp(); syncExport(); syncTr(); syncFollow();
+  relayer(); updateCueTimes(); renderTimeline(); renderInsp(); syncExport(); syncTr(); syncFollow(); syncQualNote();
   if (T > span()) T = span();
   $('undo').disabled = !HIST.length;
   lastKey = ''; if (!playing) syncEls(false); paint(true);
@@ -1862,7 +1917,7 @@ function cutSelected() { // C / Ctrl+K: cut only the selected clips and captions
   pause(); pushHist();
   cutAt(t, cl);
   for (const l of ls) { // the words spoken before the playhead stay; the rest become a new caption
-    const s = sOf.get(l), k = l.words.findIndex(w => w.start >= s - EPS), right = {words: l.words.splice(k), ly: lyOf(l)}; if (l.f) right.f = l.f;
+    const s = sOf.get(l), k = l.words.findIndex(w => w.start >= s - EPS), right = {words: l.words.splice(k), ly: lyOf(l)}; if (l.f) right.f = l.f; if (l.st) right.st = {...l.st};
     LINES.splice(LINES.indexOf(l) + 1, 0, right); CAPSEL.add(right);
   }
   if (ls.length) { EDITED = true; keepTime(refresh); }
@@ -1894,13 +1949,9 @@ function syncFollow() { // the captions follow one file's clips, or stay put on 
   sel.value = mixed ? 'own' : own.size === 1 && one !== null && one !== undefined ? String(one) : own.size === 1 && one === null ? '' : ANCHOR === null ? '' : String(ANCHOR); sel.disabled = !MEDIA.length;
 }
 $('capFollow').onchange = e => { if (e.target.value !== 'own') setAnchor(e.target.value === '' ? null : +e.target.value); };
-function setTool(t) { TOOL = t; syncTools(); }
-function syncTools() {
-  document.querySelectorAll('.tool').forEach(b => b.setAttribute('aria-pressed', b.dataset.tool === TOOL));
-  $('snap').setAttribute('aria-pressed', SNAP); tlI.dataset.tool = TOOL;
-}
-document.querySelectorAll('.tool').forEach(b => { b.onclick = () => setTool(b.dataset.tool); });
-$('snap').onclick = () => { SNAP = !SNAP; syncTools(); };
+function setTool(t) { TOOL = t; syncTools('tool'); }
+const TOOL_NAME = {sel: 'Select (V)', ripple: 'Ripple edit (B): trims close the gap', roll: 'Rolling edit (N): drag a cut between two clips', razor: 'Razor: click a clip to cut it'};
+function syncTools(say) { tlI.dataset.tool = TOOL; if (say) flash(say === 'snap' ? `Snap ${SNAP ? 'on' : 'off'} (S)` : `Tool: ${TOOL_NAME[TOOL]}`); }
 
 // dragging clips: move (and change track), trim, ripple trim, rolling edit; razor cuts on click
 function overlapsOn(c, tr, skip) { return CLIPS.some(x => x !== c && !skip.has(x) && x.tr === tr && x.st < cEnd(c) - EPS && c.st < cEnd(x) - EPS); }
@@ -2405,7 +2456,7 @@ function confirm2() { // one extra click before replacing edited captions
 $('trBtn').onclick = transcribe;
 $('trCancel').onclick = () => { if (worker) { worker.terminate(); worker = null; } const r = TR_RES; TR_RES = null; if (r) r('cancel'); trDone(LINES.length ? `Stopped. Kept the captions transcribed so far.` : 'Transcription cancelled.'); };
 
-buildFields(); syncTools(); renderBin(); syncExport(); syncFollow();
+buildFields(); syncTools(); renderBin(); syncExport(); syncFollow(); fillQual();
 if (!restoreSession()) loadText(SAMPLE, 'captions');
 RESTORED = true; saveSession();
 const afterFont = () => {
