@@ -1,38 +1,58 @@
-CAPTION RENDERER 2 - HOW TO PUT IT ONLINE AS A NEW SITE
-=======================================================
+MINI-VIDEO-EDITOR - HOW TO PUT IT ONLINE
+=========================================
 
-This is a separate site. Your first site (Caption-Renderer) stays exactly as it is.
-The two sites keep their own saved style, session and font, so using one never
-changes the other. On its first visit, this site copies your style settings from
-the first site once; after that they are independent.
+This site is separate from your first site (Caption-Renderer), which stays as it is.
 
-GITHUB PAGES (about 5 minutes)
-  1. On GitHub, top right "+" > New repository.
-       Name: Caption-Renderer-2 (any name that is not your first site's)
-       Visibility: Public  ->  Create repository.
-  2. Click "uploading an existing file".
-     Unzip this package, open the caption-renderer-2 folder and drag EVERYTHING
-     inside it into the browser window:
-       index.html, mov-encoder.js, HOW-TO-PUT-ONLINE.txt,
-       the fonts folder and the lib folder.
-     Check that index.html, fonts and lib appear at the top level, then
-     click "Commit changes".
-  3. Settings > Pages > Source: Deploy from a branch, Branch: main, / (root) > Save.
-  4. After 1-2 minutes refresh that page. Your new link appears, like
-       https://YOUR-NAME.github.io/Caption-Renderer-2/
-     Your first site keeps its own link.
+WHAT IS IN THIS PACKAGE
+  index.html, mov-encoder.js, HOW-TO-PUT-ONLINE.txt
+  fonts/   Montserrat-Bold.ttf (the caption font) and its licence
+  lib/     the video export libraries (mp4box.js, mp4-muxer)
+  vendor/  the speech-to-text engine (Transformers.js, about 22 MB in total)
 
-UPDATING LATER
-  Open this repository > Add file > Upload files, drag in the new files with the
-  same names, Commit changes, then press Ctrl+F5 on the site after a minute.
+  The site also works if all the files sit next to index.html with no folders.
 
-USING IT
-  Captions: drop the SRT, check the preview, fix lines and word times, click
-  "Download .mov" for a transparent caption overlay.
-  Finished video: load your video under the preview ("Check against your video"),
-  then "Export video with captions (.mp4)" in section 4. Use Chrome or Edge on a
-  computer for long 4K videos (they save straight to disk). The video should be
-  an H.264 MP4 from Premiere; ProRes can't be read by browsers.
+UPDATING YOUR MINI-VIDEO-EDITOR REPOSITORY
+  1. Open the repository on GitHub > Add file > Upload files.
+  2. Unzip this package and drag everything in it into the browser window
+     (the folders too). Files with the same names are replaced.
+  3. Click "Commit changes". After a minute, open your site and press Ctrl+F5.
 
-Font: Montserrat Bold (SIL Open Font License, fonts/OFL.txt).
-Libraries: mp4box.js and mp4-muxer (licenses in the lib folder).
+  The largest file, vendor/ort-wasm-simd-threaded.jsep.wasm, is about 21.6 MB.
+  GitHub accepts files up to 25 MB through the browser, so it uploads normally.
+
+NEW SITE FROM SCRATCH (GitHub Pages)
+  1. GitHub, top right "+" > New repository, any name, Public > Create.
+  2. "uploading an existing file", drag in everything from this package, Commit.
+  3. Settings > Pages > Source: Deploy from a branch, main, / (root) > Save.
+  4. After 1-2 minutes your link appears there, like
+       https://YOUR-NAME.github.io/REPOSITORY-NAME/
+
+TRANSCRIPTION (SPEECH TO TEXT)
+  The speech engine comes with the site. The speech model itself is too large to
+  put in a repository (the most accurate one is 760 MB to 1.6 GB), so the first
+  time you click Transcribe, the browser downloads it from Hugging Face and
+  keeps it. After that it starts straight away, even with a slow connection.
+
+  Models:
+    Best - Whisper Large v3 Turbo (the default, most accurate)
+      With a graphics card that supports it: about 1.6 GB, fast.
+      Without one: about 760 MB, runs on the CPU, slow (a few minutes for each
+      minute of video). If the computer can't run it, the site switches to
+      Accurate on its own.
+    Accurate - Whisper Small, about 250 MB.
+    Fast - Whisper Base, about 140 MB.
+  All three time each word, so the word-by-word highlight follows the speech.
+  Pick the spoken language before transcribing, then check names and unusual
+  words in the Cues list.
+
+  Use Chrome or Edge on a computer. Everything runs in your browser; the video
+  never leaves your computer.
+
+EXPORTING
+  "Export video with captions (.mp4)" makes the finished video at the size and
+  frame rate set under "Output size and frame rate". Set those to match your
+  footage for the fastest export. The video should be an H.264 MP4 from
+  Premiere; browsers can't read ProRes.
+
+Licences: Montserrat (SIL Open Font License, fonts/OFL.txt); mp4box.js and
+mp4-muxer (lib/); Transformers.js (Apache 2.0, vendor/LICENSE-transformers.txt).
