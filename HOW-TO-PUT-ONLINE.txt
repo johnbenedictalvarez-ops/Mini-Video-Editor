@@ -77,6 +77,15 @@ PHONES AND TABLETS
   same menu as a right-click on Android. After an export, "Save to Photos / Share"
   puts the video in Photos or another app.
 
+CAMERA VIDEOS (SONY AND OTHERS)
+  Many cameras (Sony XAVC S / XAVC HS files named like C0001.MP4, and others)
+  store sound uncompressed (LPCM). The editor reads that sound itself, so these
+  clips have sound in the preview, the waveform, transcription and the export.
+  If a video still says "no sound", hover over it: the file really has no sound
+  track (cameras record none in slow-motion S&Q / high frame rate modes, or with
+  audio recording turned off). "sound unreadable" means it has a sound track in
+  a format this browser can't decode.
+
 BACKGROUND MUSIC
   Add media takes MP3, M4A, WAV, OGG, FLAC and the sound of any video. Music
   goes on an audio track (A1, or A2 when A1 is in use) at the playhead; drag it

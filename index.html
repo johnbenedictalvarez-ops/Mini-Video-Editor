@@ -948,7 +948,7 @@ function elFor(c, k) {
   let e = ELS.get(c.id + k);
   if (!e) {
     const m = med(c.m), el = document.createElement(k === 'v' ? 'video' : 'audio');
-    el.preload = 'auto'; el.playsInline = true; el.muted = k === 'v'; el.src = m.url; pool.append(el);
+    el.preload = 'auto'; el.playsInline = true; el.muted = k === 'v'; el.src = k === 'a' && m.aurl ? m.aurl : m.url; pool.append(el);
     const redraw = () => { if (!playing) { syncEls(false); paint(); } };
     el.addEventListener('seeked', redraw); el.addEventListener('loadeddata', redraw);
     e = {el, k}; ELS.set(c.id + k, e);
@@ -1130,7 +1130,13 @@ function toWav(buf) { // decoded sound as a plain 16-bit WAV file, which every b
   for (let i = 0; i < n; i++) for (let k = 0; k < ch; k++) { const v = Math.max(-1, Math.min(1, data[k][i])); out.setInt16(o, v < 0 ? v * 32768 : v * 32767, true); o += 2; }
   return new Blob([out.buffer], {type: 'audio/wav'});
 }
+async function isAppleDouble(file) { // the small hidden file a Mac leaves next to each file it copies to a USB drive, SD card or zip
+  if (file.size > 1048576) return false;
+  const b = new Uint8Array(await file.slice(0, 4).arrayBuffer()); return b[0] === 0 && b[1] === 5 && b[2] === 0x16 && b[3] === 7;
+}
+const AD_MSG = 'isn’t the song or video: it’s a small hidden helper file a Mac makes when it copies files to a USB drive, SD card or zip (its name starts with “._”). The real file has the same name without “._” or “_” in front: add that one. These helper files can be deleted.';
 async function probeMedia(m) {
+  if (await isAppleDouble(m.file)) throw new Error(AD_MSG);
   if (m.kind !== 'audio') return probeEl(m);
   const sn = await sniff(m.file); if (sn.bad) throw new Error(sn.bad);
   try { return await probeEl(m); } catch (e) {}
@@ -1157,8 +1163,117 @@ function probeEl(m) {
     el.src = m.url;
   });
 }
+const PCM4 = /^(twos|sowt|ipcm|fpcm|lpcm|in24|in32|fl32|fl64|raw |NONE)$/;
+function kids(u, s, e) { // the boxes inside a box: type, start, payload start, end
+  const dv = new DataView(u.buffer, u.byteOffset, u.byteLength), out = [];
+  while (s + 8 <= e) {
+    let sz = dv.getUint32(s), hl = 8; const t = String.fromCharCode(u[s + 4], u[s + 5], u[s + 6], u[s + 7]);
+    if (sz === 1) { sz = Number(dv.getBigUint64(s + 8)); hl = 16; } else if (sz === 0) sz = e - s;
+    if (sz < hl || s + sz > e) break; out.push({t, s, o: s + hl, e: s + sz}); s += sz;
+  }
+  return out;
+}
+const kid = (u, b, t) => b ? kids(u, b.o, b.e).find(x => x.t === t) : null;
+async function readMoov(file) { // the file's index (moov), read on its own
+  const mv = (await mp4Boxes(file)).find(b => b.type === 'moov'); if (!mv || mv.size > 256 * 1048576) return null;
+  const u = new Uint8Array(await file.slice(mv.off, mv.off + mv.size).arrayBuffer());
+  return {u, root: kids(u, 0, u.length)[0]};
+}
+function trakInfo(u, tr) {
+  const dv = new DataView(u.buffer, u.byteOffset, u.byteLength), mdia = kid(u, tr, 'mdia'), hdlr = kid(u, mdia, 'hdlr'), stbl = kid(u, kid(u, mdia, 'minf'), 'stbl'), stsd = kid(u, stbl, 'stsd');
+  const entry = stsd ? kids(u, stsd.o + 8, stsd.e)[0] : null;
+  return {tr, dv, mdia, stbl, entry, handler: hdlr ? String.fromCharCode(...u.subarray(hdlr.o + 8, hdlr.o + 12)) : '', type: entry ? entry.t : ''};
+}
+const isPcmTrak = (u, tr) => { const i = trakInfo(u, tr); return i.handler === 'soun' && PCM4.test(i.type); };
+function stripPcmTraks(u) { // the index without uncompressed-sound tracks: the MP4 reader would list every single sound frame (millions) as a sample
+  const root = kids(u, 0, u.length)[0]; if (!root || root.t !== 'moov') return u;
+  const ks = kids(u, root.o, root.e), keep = ks.filter(b => !(b.t === 'trak' && isPcmTrak(u, b)));
+  if (keep.length === ks.length) return u;
+  const size = 8 + keep.reduce((a, b) => a + b.e - b.s, 0), out = new Uint8Array(size), dv = new DataView(out.buffer);
+  dv.setUint32(0, size); out.set([0x6d, 0x6f, 0x6f, 0x76], 4); let o = 8;
+  for (const b of keep) { out.set(u.subarray(b.s, b.e), o); o += b.e - b.s; }
+  return out;
+}
+function pcmInfo(mv, t) { // where every block of an uncompressed sound track sits in the file, and how to read it
+  const {u} = mv, {dv, entry, stbl, mdia, tr} = t, o = entry.o, ver = dv.getUint16(o + 8);
+  let ch = dv.getUint16(o + 16), bits = dv.getUint16(o + 18), rate = dv.getUint32(o + 24) / 65536, bpf = 0, kidsAt = o + 28, fmt = 'int', le = false;
+  if (ver === 1) { bpf = dv.getUint32(o + 36); kidsAt = o + 44; }
+  if (ver === 2) { rate = dv.getFloat64(o + 32); ch = dv.getUint32(o + 40); bits = dv.getUint32(o + 48); const fl = dv.getUint32(o + 52), bpp = dv.getUint32(o + 56), fpp = dv.getUint32(o + 60); bpf = fpp ? bpp / fpp : 0; kidsAt = o + 64; fmt = fl & 1 ? 'float' : 'int'; le = !(fl & 2); }
+  const sub = kids(u, kidsAt, entry.e), wave = sub.find(b => b.t === 'wave'), enda = sub.find(b => b.t === 'enda') || (wave && kid(u, wave, 'enda')), pcmC = sub.find(b => b.t === 'pcmC');
+  const ty = t.type;
+  if (ty === 'sowt') le = true;
+  if (ty === 'in24') bits = 24; if (ty === 'in32' || ty === 'fl32') bits = 32; if (ty === 'fl64') bits = 64;
+  if (ty === 'fl32' || ty === 'fl64' || ty === 'fpcm') fmt = 'float';
+  if (ty === 'raw ') fmt = 'u8';
+  if (/^(in24|in32|fl32|fl64)$/.test(ty) && enda) le = dv.getUint16(enda.o) !== 0;
+  if (pcmC) { le = (u[pcmC.o + 4] & 1) === 1; bits = u[pcmC.o + 5]; }
+  if (!ch || !rate || ![8, 16, 24, 32, 64].includes(bits)) return null;
+  if (!bpf) bpf = ch * bits / 8;
+  if (bpf !== ch * bits / 8) return null; // packed or padded layouts: leave to the browser
+  // block table: chunk offsets, samples per chunk, sample sizes
+  const stco = kid(u, stbl, 'stco'), co64 = kid(u, stbl, 'co64'), stsc = kid(u, stbl, 'stsc'), stsz = kid(u, stbl, 'stsz');
+  if (!(stco || co64) || !stsc || !stsz) return null;
+  const nC = dv.getUint32((stco || co64).o + 4), offs = new Array(nC);
+  for (let i = 0; i < nC; i++) offs[i] = stco ? dv.getUint32(stco.o + 8 + i * 4) : Number(dv.getBigUint64(co64.o + 8 + i * 8));
+  const nR = dv.getUint32(stsc.o + 4), runs = []; for (let i = 0; i < nR; i++) runs.push([dv.getUint32(stsc.o + 8 + i * 12), dv.getUint32(stsc.o + 12 + i * 12)]);
+  const ssz = dv.getUint32(stsz.o + 4), nS = dv.getUint32(stsz.o + 8);
+  const chunks = []; let si = 0, r = 0, frames = 0;
+  for (let c = 1; c <= nC && si < nS; c++) {
+    while (r + 1 < runs.length && runs[r + 1][0] <= c) r++;
+    const n = Math.min(runs[r][1], nS - si); let bytes = 0;
+    if (ssz > 1) bytes = n * ssz; else if (ssz === 1) bytes = n * bpf; else for (let k = 0; k < n; k++) bytes += dv.getUint32(stsz.o + 12 + (si + k) * 4);
+    bytes -= bytes % bpf; chunks.push([offs[c - 1], bytes]); frames += bytes / bpf; si += n;
+  }
+  const mdhd = kid(u, mdia, 'mdhd'), mv1 = dv.getUint8(mdhd.o) === 1, ts = dv.getUint32(mdhd.o + (mv1 ? 20 : 12)), dur = mv1 ? Number(dv.getBigUint64(mdhd.o + 24)) : dv.getUint32(mdhd.o + 16);
+  if (ts && dur && Math.abs(frames / rate - dur / ts) > Math.max(0.5, dur / ts * 0.02)) return null; // the table doesn't add up: let the browser try
+  const mvhd = kid(u, mv.root, 'mvhd'), mts = mvhd ? dv.getUint32(mvhd.o + (dv.getUint8(mvhd.o) === 1 ? 20 : 12)) : 1000;
+  let delay = 0, skip = 0; const elst = kid(u, kid(u, tr, 'edts'), 'elst');
+  if (elst) { const v1 = dv.getUint8(elst.o) === 1, n = dv.getUint32(elst.o + 4), w = v1 ? 20 : 12;
+    for (let i = 0; i < n; i++) { const p = elst.o + 8 + i * w, sd = v1 ? Number(dv.getBigUint64(p)) : dv.getUint32(p), mt = v1 ? Number(dv.getBigInt64(p + 8)) : dv.getInt32(p + 4);
+      if (mt === -1) delay += sd / mts; else { skip = ts ? Math.round(mt / ts * rate) : 0; break; } } }
+  return {ch, bits, rate, bpf, fmt, le, chunks, frames, delay, skip, type: ty};
+}
+async function pcmWav(m) { // the camera's uncompressed sound as a small WAV: played, drawn, transcribed and exported from that
+  if (m.afile) return m.afile;
+  const p = m.pcm, CH = p.ch, pre = Math.round(p.delay * p.rate), n = Math.max(0, p.frames - p.skip) + pre;
+  const all = new Int16Array(n * CH), B = p.bits / 8, peak = new Array(CH).fill(0); let fi = 0, w = pre * CH; // pre: silence before a delayed start
+  const conv = (dv, at) => {
+    if (p.fmt === 'float') { const v = B === 4 ? dv.getFloat32(at, p.le) : dv.getFloat64(at, p.le); return Math.max(-32768, Math.min(32767, Math.round(v * 32767))); }
+    if (B === 1) return p.fmt === 'u8' ? (dv.getUint8(at) - 128) << 8 : dv.getInt8(at) << 8;
+    if (B === 2) return dv.getInt16(at, p.le);
+    if (B === 3) return p.le ? dv.getInt16(at + 1, true) : dv.getInt16(at, false);
+    return p.le ? dv.getInt16(at + 2, true) : dv.getInt16(at, false);
+  };
+  for (let i = 0; i < p.chunks.length; i += 24) {
+    const part = p.chunks.slice(i, i + 24), bufs = await Promise.all(part.map(([o, b]) => m.file.slice(o, o + b).arrayBuffer()));
+    for (const ab of bufs) { const dv = new DataView(ab), nf = ab.byteLength / p.bpf;
+      for (let f = 0; f < nf; f++, fi++) { if (fi < p.skip) continue; if (w >= all.length) break; const at = f * p.bpf;
+        for (let c = 0; c < CH; c++) { const v = conv(dv, at + c * B); all[w++] = v; if (v > peak[c]) peak[c] = v; else if (-v > peak[c]) peak[c] = -v; } } }
+  }
+  // two channels or fewer: as recorded. More (4-channel cameras, surround): the channels that carry sound, folded to stereo
+  let out = all, outCh = CH;
+  if (CH > 2) {
+    const live = [...Array(CH).keys()].filter(c => peak[c] > 33), use = live.length ? live : [0]; // above about -60 dB
+    const L = use.length === 1 ? use : use.filter((c, i) => i % 2 === 0), Rr = use.length === 1 ? use : use.filter((c, i) => i % 2 === 1);
+    outCh = use.length === 1 ? 1 : 2; out = new Int16Array(n * outCh);
+    for (let f = 0; f < n; f++) { const base = f * CH; let l = 0; for (const c of L) l += all[base + c]; out[f * outCh] = l / L.length;
+      if (outCh === 2) { let r = 0; for (const c of Rr) r += all[base + c]; out[f * 2 + 1] = r / Rr.length; } }
+  }
+  const head = new DataView(new ArrayBuffer(44)), w4 = (o, t) => { for (let i = 0; i < 4; i++) head.setUint8(o + i, t.charCodeAt(i)); }, rate = Math.round(p.rate);
+  w4(0, 'RIFF'); head.setUint32(4, 36 + out.byteLength, true); w4(8, 'WAVE'); w4(12, 'fmt '); head.setUint32(16, 16, true); head.setUint16(20, 1, true); head.setUint16(22, outCh, true);
+  head.setUint32(24, rate, true); head.setUint32(28, rate * outCh * 2, true); head.setUint16(32, outCh * 2, true); head.setUint16(34, 16, true); w4(36, 'data'); head.setUint32(40, out.byteLength, true);
+  m.afile = new File([head.buffer, out.buffer], m.name.replace(/\.[^.]+$/, '') + ' (sound).wav', {type: 'audio/wav'}); m.aurl = URL.createObjectURL(m.afile);
+  return m.afile;
+}
 async function audioTrackKnown(m) { // true / false from the file's index; null when it can't be read that way
-  try { if (!(await window.libsReady)) return null; const {info} = await openSource(m.file); return info.audioTracks.length > 0; } catch (e) { return null; }
+  try {
+    const mv = await readMoov(m.file); if (!mv) return null;
+    const snd = kids(mv.u, mv.root.o, mv.root.e).filter(b => b.t === 'trak').map(b => trakInfo(mv.u, b)).filter(t => t.handler === 'soun');
+    if (!snd.length) return false; // no sound track at all
+    m.acodec = snd[0].type;
+    for (const t of snd) if (PCM4.test(t.type)) { const p = pcmInfo(mv, t); if (p) { m.pcm = p; break; } }
+    return true;
+  } catch (e) { return null; }
 }
 const trackEnd = tr => CLIPS.filter(c => c.tr === tr).reduce((a, c) => Math.max(a, cEnd(c)), 0);
 function place(m, at) {
@@ -1183,14 +1298,16 @@ function place(m, at) {
   if (ANCHOR === null && m.kind === 'video') ANCHOR = m.id;
 }
 async function addMedia(files, at) {
-  const msg = $('vidName');
+  const msg = $('vidName'), names = new Set(files.map(f => f.name));
   for (const f of files) {
+    if (/^\.?_/.test(f.name) && names.has(f.name.replace(/^\.?_/, '')) && await isAppleDouble(f)) continue; // a Mac helper file picked along with its real file: skip it quietly
     const m = {id: NEXT++, key: `${f.name}|${f.size}`, name: f.name, file: f, url: URL.createObjectURL(f), kind: KIND(f), dur: 0, w: 0, h: 0, hasAudio: false, peaks: null};
     msg.className = 'note'; msg.textContent = `Loading ${f.name}…`;
     try { await probeMedia(m); } catch (e) { URL.revokeObjectURL(m.url); msg.className = 'msg err'; msg.textContent = `${f.name}: ${e.message}`; continue; }
     if (m.kind === 'video' && !m.w) m.kind = 'audio';
     if (m.kind === 'audio') { m.hasAudio = true; m.audioSure = true; }
-    else if (m.kind === 'video') { const h = await audioTrackKnown(m); m.hasAudio = h !== false; m.audioSure = h !== null; }
+    else if (m.kind === 'video') { const h = await audioTrackKnown(m); m.hasAudio = h !== false; m.audioSure = h !== null;
+      if (m.pcm) { msg.textContent = `Reading the sound of ${f.name}…`; try { await pcmWav(m); } catch (e) { m.pcm = null; } } } // camera sound stored uncompressed
     pushHist(); MEDIA.push(m); place(m, at);
     if (at) at = {tr: at.tr, t: at.t + (isFinite(m.dur) ? m.dur : 5)};
     msg.textContent = '';
@@ -1200,10 +1317,10 @@ async function addMedia(files, at) {
 }
 async function loadPeaks(m) {
   if (!m.hasAudio) return;
-  if (m.file.size > 600 * 1048576) { m.peaks = false; renderTimeline(); return; } // very large files: waveform after transcription
+  if (!m.afile && m.file.size > 600 * 1048576) { m.peaks = false; renderTimeline(); return; } // very large files: waveform after transcription
   try { m.peaks = makePeaks(await decodeAudio(m)); }
   catch (e) {
-    m.peaks = false;
+    m.peaks = false; if (m.audioSure) m.audioBad = true; // a sound track this browser can't decode
     if (!m.audioSure) { m.hasAudio = false; CLIPS = CLIPS.filter(c => !(c.m === m.id && !isV(c.tr))); CLIPS.forEach(c => { if (c.m === m.id) c.g = null; }); afterClips(); }
   }
   renderTimeline(); syncTr();
@@ -1211,7 +1328,7 @@ async function loadPeaks(m) {
 function removeMedia(m) {
   pause(); CLIPS = CLIPS.filter(c => c.m !== m.id); MEDIA = MEDIA.filter(x => x !== m);
   if (ANCHOR === m.id) ANCHOR = null;
-  setTimeout(() => URL.revokeObjectURL(m.url), 1000);
+  setTimeout(() => { URL.revokeObjectURL(m.url); if (m.aurl) URL.revokeObjectURL(m.aurl); }, 1000);
   HIST = HIST.filter(h => { try { const o = JSON.parse(h); return Array.isArray(o) || !o.C.some(c => c.m === m.id); } catch (e) { return false; } });
   renderBin(); syncTr(); afterClips();
 }
@@ -1220,7 +1337,8 @@ function renderBin() {
   for (const m of MEDIA) {
     const row = el('div', {className: 'binRow'}, [
       el('span', {className: 'binName', textContent: m.name, title: m.name}),
-      el('span', {className: 'binMeta', textContent: m.kind === 'image' ? 'picture' : fmt(m.dur) + (m.kind === 'audio' ? ' audio' : m.hasAudio ? '' : ' no sound')}),
+      el('span', {className: 'binMeta', textContent: m.kind === 'image' ? 'picture' : fmt(m.dur) + (m.kind === 'audio' ? ' audio' : !m.hasAudio ? ' no sound' : m.audioBad ? ' sound unreadable' : ''),
+        title: m.kind !== 'video' ? '' : !m.hasAudio ? 'This video file has no sound track. Cameras record none in slow-motion modes (S&Q, high frame rate) or with audio recording turned off.' : m.audioBad ? `This video has a sound track (${(m.acodec || '').trim() || 'unknown format'}) that this browser can't decode. Export the video again with AAC sound, or try Chrome or Edge.` : ''}),
       el('button', {type: 'button', className: 'small', textContent: '+', title: 'Add it again at the playhead', onclick: () => { pause(); pushHist(); place(m, {tr: m.kind === 'audio' ? 'A1' : 'V1', t: T}); afterClips(); }}),
       el('button', {type: 'button', className: 'small', textContent: '×', title: 'Remove this file and its clips', onclick: () => removeMedia(m)})]);
     box.append(row);
@@ -1484,7 +1602,7 @@ async function openSource(file) {
   // Hand the reader only the file header and the index (moov), joined into one block. The index records where every
   // frame sits in the original file, so frames are then read straight from the file, whatever the box order.
   const pick = boxes.filter(b => b.type === 'ftyp' || b.type === 'moov');
-  const parts = await Promise.all(pick.map(b => file.slice(b.off, b.off + b.size).arrayBuffer()));
+  const parts = (await Promise.all(pick.map(b => file.slice(b.off, b.off + b.size).arrayBuffer()))).map((x, i) => pick[i].type === 'moov' ? stripPcmTraks(new Uint8Array(x)) : new Uint8Array(x));
   const joined = new Uint8Array(parts.reduce((a, x) => a + x.byteLength, 0)); let o = 0;
   for (const x of parts) { joined.set(new Uint8Array(x), o); o += x.byteLength; }
   const buf = joined.buffer; buf.fileStart = 0;
@@ -1686,7 +1804,7 @@ function frameReader(vs, t0) {
 }
 async function decodeAt(m, rate) { // the file's sound at the export's sample rate
   const k = 'a' + rate; if (m[k] !== undefined) return m[k];
-  try { m[k] = await new OfflineAudioContext(2, 1, rate).decodeAudioData(await m.file.arrayBuffer()); } catch (e) { m[k] = null; }
+  try { m[k] = await new OfflineAudioContext(2, 1, rate).decodeAudioData(await (m.afile || m.file).arrayBuffer()); } catch (e) { m[k] = null; }
   return m[k];
 }
 async function mixAudio(aclips, end, rate) { // every enabled audio clip, at its place and volume
@@ -2483,7 +2601,7 @@ new ResizeObserver(() => renderTimeline()).observe(tlS);
 /* ---------- audio: 16 kHz mono for the waveform and the transcriber ---------- */
 async function decodeAudio(m) {
   if (m.a16) return m.a16;
-  const buf = await m.file.arrayBuffer(), AC = window.AudioContext || window.webkitAudioContext, ctx = new AC();
+  const buf = await (m.afile || m.file).arrayBuffer(), AC = window.AudioContext || window.webkitAudioContext, ctx = new AC();
   let dec; try { dec = await ctx.decodeAudioData(buf); } finally { ctx.close && ctx.close(); }
   const off = new OfflineAudioContext(1, Math.max(1, Math.ceil(dec.duration * 16000)), 16000);
   const src = off.createBufferSource(); src.buffer = dec; src.connect(off.destination); src.start();
